@@ -13,12 +13,12 @@ PREFIXO = "$"
 # Se você mover os arquivos para uma pasta (ex: cogs/), troque por "cogs.basico", etc.
 EXTENSOES = [
     "erros",
-    "Outras_Funções.basico",
-    "Outras_Funções.enquetes",
-    "Mini-Mudae.waifus",
-    "Mini-Mudae.economia",
-    "Mini-Mudae.reset",
+    "outras_funcoes.basico",
+    "outras_funcoes.enquetes",
     "mod.moderacao",
+    "mini_mudae.waifus",
+    "mini_mudae.economia",
+    "mini_mudae.reset",
 ]
 
 intents = discord.Intents.default()
