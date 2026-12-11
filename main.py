@@ -1,4 +1,5 @@
 import os
+import traceback
 
 import discord
 from discord.ext import commands
@@ -9,8 +10,8 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 
 PREFIXO = "$"
 
-# Cada nome aqui é um arquivo .py com uma função do bot.
-# Se você mover os arquivos para uma pasta (ex: cogs/), troque por "cogs.basico", etc.
+# Cada item é "pasta.arquivo" (sem o .py).
+# Pra adicionar uma função nova: crie o arquivo na pasta e coloque o nome aqui.
 EXTENSOES = [
     "erros",
     "outras_funcoes.basico",
@@ -19,6 +20,7 @@ EXTENSOES = [
     "mini_mudae.waifus",
     "mini_mudae.economia",
     "mini_mudae.reset",
+    "mini_mudae.tempo",
 ]
 
 intents = discord.Intents.default()
@@ -28,8 +30,12 @@ intents.message_content = True
 class MeuBot(commands.Bot):
     async def setup_hook(self):
         for extensao in EXTENSOES:
-            await self.load_extension(extensao)
-            print(f"Carregado: {extensao}")
+            try:
+                await self.load_extension(extensao)
+                print(f"Carregado: {extensao}")
+            except Exception:
+                print(f"ERRO ao carregar {extensao}:")
+                traceback.print_exc()
 
     async def on_ready(self):
         print(f"Bot online como {self.user}")

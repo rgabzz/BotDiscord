@@ -6,12 +6,23 @@ import aiohttp
 import discord
 from discord.ext import commands
 
-import banco
+from . import banco
 
 ANILIST_URL = "https://graphql.anilist.co"
 POR_PAGINA = 50
-PAGINAS = 40  # sorteia entre as ~2000 personagens mais favoritadas
+PAGINAS = 40  # personagens do ranking de favoritos: posições 1 a 2000
 TOTAL_RANK = PAGINAS * POR_PAGINA
+
+# Raridades: quanto mais valiosa a personagem, menor a chance de sair.
+# "paginas" é a faixa de páginas do ranking do AniList (50 personagens por página).
+# "chance" é a % de sair essa raridade em cada roll (a soma deve dar 100).
+RARIDADES = [
+    {"nome": "Lendária", "emoji": "🌟", "cor": 0xFFD700, "chance": 2,  "paginas": (1, 1)},    # posições 1-50
+    {"nome": "Épica",    "emoji": "🟣", "cor": 0x9B59B6, "chance": 6,  "paginas": (2, 4)},    # 51-200
+    {"nome": "Rara",     "emoji": "🔵", "cor": 0x3498DB, "chance": 15, "paginas": (5, 10)},   # 201-500
+    {"nome": "Incomum",  "emoji": "🟢", "cor": 0x2ECC71, "chance": 27, "paginas": (11, 20)},  # 501-1000
+    {"nome": "Comum",    "emoji": "⚪", "cor": 0x95A5A6, "chance": 50, "paginas": (21, 40)},  # 1001-2000
+]
 
 QUERY = """
 query ($page: Int, $porPagina: Int) {
@@ -42,12 +53,19 @@ def cortar(texto: str, limite: int) -> str:
     return texto if len(texto) <= limite else texto[: limite - 1] + "…"
 
 
+def sortear_raridade() -> dict:
+    return random.choices(RARIDADES, weights=[r["chance"] for r in RARIDADES])[0]
+
+
 # ---------- API do AniList ----------
 async def buscar_waifu():
-    """Sorteia uma personagem feminina do AniList. Retorna um dict ou None."""
+    """Sorteia a raridade e depois uma personagem feminina dela. Retorna um dict ou None."""
+    raridade = sortear_raridade()
+    pag_ini, pag_fim = raridade["paginas"]
+
     async with aiohttp.ClientSession() as sessao:
         for _ in range(5):  # tenta algumas vezes caso a página venha sem resultado
-            pagina = random.randint(1, PAGINAS)
+            pagina = random.randint(pag_ini, pag_fim)
             try:
                 async with sessao.post(
                     ANILIST_URL,
@@ -80,15 +98,21 @@ async def buscar_waifu():
                 "favoritos": c["favourites"],
                 "nota": nota,
                 "valor": valor,
+                "raridade": raridade,
             }
     return None
 
 
 def montar_embed(w: dict) -> discord.Embed:
-    embed = discord.Embed(title=w["name"], description=w["series"], color=discord.Color.pink())
+    r = w["raridade"]
+    embed = discord.Embed(
+        title=w["name"],
+        description=f"{w['series']}\n❤️ {w['favoritos']} favoritos",
+        color=discord.Color(r["cor"]),
+    )
+    embed.add_field(name="Raridade", value=f"{r['emoji']} {r['nome']}", inline=True)
     embed.add_field(name="Nota", value=f"⭐ {w['nota']}/10", inline=True)
     embed.add_field(name="Valor", value=f"{banco.EMOJI_ESMERALDA} {w['valor']} esmeraldas", inline=True)
-    embed.add_field(name="Favoritos", value=f"❤️ {w['favoritos']}", inline=True)
     embed.set_image(url=w["image"])
     return embed
 
@@ -144,7 +168,15 @@ class Waifus(commands.Cog):
     @commands.command(name="w", aliases=["waifu", "roll"])
     @commands.guild_only()
     async def rolar(self, ctx: commands.Context):
-        """Sorteia uma waifu."""
+        """Sorteia uma waifu (limite de 10 rolls por hora)."""
+        # Confere o limite antes de buscar na API
+        restantes, reseta_em = banco.rolls_info(ctx.guild.id, ctx.author.id)
+        if restantes <= 0:
+            await ctx.send(
+                f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
+            )
+            return
+
         async with ctx.typing():
             waifu = await buscar_waifu()
 
@@ -152,18 +184,27 @@ class Waifus(commands.Cog):
             await ctx.send("Não consegui buscar uma waifu agora, tenta de novo 😅")
             return
 
+        # Só gasta o roll depois que a busca deu certo
+        ok, restantes, reseta_em = banco.usar_roll(ctx.guild.id, ctx.author.id)
+        if not ok:
+            await ctx.send(
+                f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
+            )
+            return
+
         embed = montar_embed(waifu)
+        info_rolls = f"Rolls restantes: {restantes}/{banco.MAX_ROLLS}"
 
         dono_id = banco.dono_da_waifu(ctx.guild.id, waifu["id"])
         if dono_id:
             membro = ctx.guild.get_member(dono_id)
             nome = membro.display_name if membro else "alguém"
             embed.color = discord.Color.gold()
-            embed.set_footer(text=f"💖 Já pertence a {nome}")
+            embed.set_footer(text=f"💖 Já pertence a {nome} • {info_rolls}")
             await ctx.send(embed=embed)
             return
 
-        embed.set_footer(text="Você pode pegar 1 waifu por hora.")
+        embed.set_footer(text=f"{info_rolls} • 1 claim por hora")
         view = ClaimView(waifu)
         view.message = await ctx.send(embed=embed, view=view)
 
