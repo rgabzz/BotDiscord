@@ -16,6 +16,8 @@ EXTENSOES = [
     "Outras_Funções.basico",
     "Outras_Funções.enquetes",
     "Mini-Mudae.waifus",
+    "Mini-Mudae.economia",
+    "Mini-Mudae.reset",
     "mod.moderacao",
 ]
 
