@@ -1,0 +1,38 @@
+# Blueprint do Render. Dois jeitos de hospedar (escolha UM e apague o outro bloco):
+
+services:
+  # ---------- OPÇÃO A (recomendada): Background Worker ----------
+  # Roda 24h sem dormir. NÃO existe plano grátis pra worker no Render (precisa de plano pago).
+  - type: worker
+    name: bot-discord-waifus
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DISCORD_TOKEN
+        sync: false        # você cola no painel do Render
+      - key: DATABASE_URL
+        sync: false        # string de conexão do Neon
+
+  # ---------- OPÇÃO B (grátis, com ressalvas): Web Service ----------
+  # O web service grátis dorme após 15 min sem requisições HTTP, e o bot cai junto.
+  # Gambiarra: um monitor externo (ex.: UptimeRobot) chamando https://SEU-APP.onrender.com/health
+  # a cada 5 min. Funciona, mas não é garantido. Pra usar, apague a opção A e descomente:
+  #
+  # - type: web
+  #   name: bot-discord-waifus
+  #   runtime: python
+  #   plan: free
+  #   buildCommand: pip install -r requirements.txt
+  #   startCommand: python main.py
+  #   healthCheckPath: /health
+  #   envVars:
+  #     - key: PYTHON_VERSION
+  #       value: 3.12.8
+  #     - key: DISCORD_TOKEN
+  #       sync: false
+  #     - key: DATABASE_URL
+  #       sync: false

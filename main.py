@@ -5,6 +5,9 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
+import keepalive
+from mini_mudae import banco
+
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
 
@@ -28,7 +31,12 @@ intents.message_content = True
 
 
 class MeuBot(commands.Bot):
+    runner_saude = None
+
     async def setup_hook(self):
+        await banco.conectar()  # PostgreSQL (Neon), via DATABASE_URL
+        self.runner_saude = await keepalive.iniciar()  # só sobe se existir $PORT
+
         for extensao in EXTENSOES:
             try:
                 await self.load_extension(extensao)
@@ -36,6 +44,12 @@ class MeuBot(commands.Bot):
             except Exception:
                 print(f"ERRO ao carregar {extensao}:")
                 traceback.print_exc()
+
+    async def close(self):
+        if self.runner_saude:
+            await self.runner_saude.cleanup()
+        await banco.fechar()
+        await super().close()
 
     async def on_ready(self):
         print(f"Bot online como {self.user}")

@@ -1,49 +1,32 @@
 import random
-import sqlite3
 import time
 
-import aiohttp
 import discord
 from discord.ext import commands
 
 from . import banco
 
-ANILIST_URL = "https://graphql.anilist.co"
-POR_PAGINA = 50
-PAGINAS = 40  # personagens do ranking de favoritos: posições 1 a 2000
-TOTAL_RANK = PAGINAS * POR_PAGINA
+# O catálogo (todas as personagens femininas do AniList) é importado pro banco
+# uma vez com `python importar_anilist.py`. Aqui o bot só sorteia do banco.
+# O "rank" é a posição por favoritos no AniList (1 = a mais favoritada).
+NOTA_RANK_MAX = 2000  # a partir dessa posição a nota fica no mínimo (1.0)
 
 # Raridades: quanto mais valiosa a personagem, menor a chance de sair.
-# "paginas" é a faixa de páginas do ranking do AniList (50 personagens por página).
+# "ranks" é a faixa de posições no ranking (None = até o fim do catálogo).
 # "chance" é a % de sair essa raridade em cada roll (a soma deve dar 100).
 RARIDADES = [
-    {"nome": "Lendária", "emoji": "🌟", "cor": 0xFFD700, "chance": 2,  "paginas": (1, 1)},    # posições 1-50
-    {"nome": "Épica",    "emoji": "🟣", "cor": 0x9B59B6, "chance": 6,  "paginas": (2, 4)},    # 51-200
-    {"nome": "Rara",     "emoji": "🔵", "cor": 0x3498DB, "chance": 15, "paginas": (5, 10)},   # 201-500
-    {"nome": "Incomum",  "emoji": "🟢", "cor": 0x2ECC71, "chance": 27, "paginas": (11, 20)},  # 501-1000
-    {"nome": "Comum",    "emoji": "⚪", "cor": 0x95A5A6, "chance": 50, "paginas": (21, 40)},  # 1001-2000
+    {"nome": "Lendária", "emoji": "🌟", "cor": 0xFFD700, "chance": 2,  "ranks": (1, 50)},
+    {"nome": "Épica",    "emoji": "🟣", "cor": 0x9B59B6, "chance": 6,  "ranks": (51, 200)},
+    {"nome": "Rara",     "emoji": "🔵", "cor": 0x3498DB, "chance": 15, "ranks": (201, 500)},
+    {"nome": "Incomum",  "emoji": "🟢", "cor": 0x2ECC71, "chance": 27, "ranks": (501, 1000)},
+    {"nome": "Comum",    "emoji": "⚪", "cor": 0x95A5A6, "chance": 50, "ranks": (1001, None)},
 ]
-
-QUERY = """
-query ($page: Int, $porPagina: Int) {
-  Page(page: $page, perPage: $porPagina) {
-    characters(sort: FAVOURITES_DESC) {
-      id
-      gender
-      favourites
-      name { full }
-      image { large }
-      media(perPage: 1) { nodes { title { romaji } } }
-    }
-  }
-}
-"""
 
 
 def calcular_nota_valor(rank: int):
     """Quanto mais popular no AniList (rank menor), maior a nota e o valor.
     Nota vai de 1.0 a 10.0 e o valor de 10 a 1000 esmeraldas."""
-    posicao = (rank - 1) / (TOTAL_RANK - 1)  # 0 = mais popular, 1 = menos popular
+    posicao = min(max(rank - 1, 0) / (NOTA_RANK_MAX - 1), 1)  # 0 = mais popular, 1 = menos popular
     nota = round(10 - 9 * posicao ** 0.75, 1)
     valor = round(nota ** 2) * 10
     return nota, valor
@@ -57,50 +40,25 @@ def sortear_raridade() -> dict:
     return random.choices(RARIDADES, weights=[r["chance"] for r in RARIDADES])[0]
 
 
-# ---------- API do AniList ----------
+# ---------- Sorteio (a partir do banco) ----------
 async def buscar_waifu():
-    """Sorteia a raridade e depois uma personagem feminina dela. Retorna um dict ou None."""
+    """Sorteia a raridade e depois uma personagem dela. Retorna um dict ou None."""
     raridade = sortear_raridade()
-    pag_ini, pag_fim = raridade["paginas"]
-
-    async with aiohttp.ClientSession() as sessao:
-        for _ in range(5):  # tenta algumas vezes caso a página venha sem resultado
-            pagina = random.randint(pag_ini, pag_fim)
-            try:
-                async with sessao.post(
-                    ANILIST_URL,
-                    json={"query": QUERY, "variables": {"page": pagina, "porPagina": POR_PAGINA}},
-                    timeout=aiohttp.ClientTimeout(total=10),
-                ) as resp:
-                    if resp.status != 200:
-                        continue
-                    dados = await resp.json()
-            except aiohttp.ClientError:
-                continue
-
-            candidatas = []
-            for i, c in enumerate(dados["data"]["Page"]["characters"]):
-                imagem = c["image"]["large"]
-                if c["gender"] == "Female" and imagem and "default.jpg" not in imagem:
-                    rank = (pagina - 1) * POR_PAGINA + i + 1
-                    candidatas.append((rank, c))
-            if not candidatas:
-                continue
-
-            rank, c = random.choice(candidatas)
-            midias = c["media"]["nodes"]
-            nota, valor = calcular_nota_valor(rank)
-            return {
-                "id": c["id"],
-                "name": c["name"]["full"],
-                "series": midias[0]["title"]["romaji"] if midias else "Desconhecida",
-                "image": c["image"]["large"],
-                "favoritos": c["favourites"],
-                "nota": nota,
-                "valor": valor,
-                "raridade": raridade,
-            }
-    return None
+    rank_ini, rank_fim = raridade["ranks"]
+    p = await banco.sortear_personagem(rank_ini, rank_fim or 10**9)
+    if p is None:
+        return None
+    nota, valor = calcular_nota_valor(p["rank"])
+    return {
+        "id": p["id"],
+        "name": p["name"],
+        "series": p["series"],
+        "image": p["image"],
+        "favoritos": p["favoritos"],
+        "nota": nota,
+        "valor": valor,
+        "raridade": raridade,
+    }
 
 
 def montar_embed(w: dict) -> discord.Embed:
@@ -127,7 +85,7 @@ class ClaimView(discord.ui.View):
     @discord.ui.button(label="Claim", emoji="💖", style=discord.ButtonStyle.primary)
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
         # Limite de 1 waifu por hora
-        liberado_em = banco.proximo_claim(interaction.guild_id, interaction.user.id)
+        liberado_em = await banco.proximo_claim(interaction.guild_id, interaction.user.id)
         if liberado_em > int(time.time()):
             await interaction.response.send_message(
                 f"⏳ Você já pegou uma waifu há pouco! Poderá pegar outra <t:{liberado_em}:R>.",
@@ -135,9 +93,7 @@ class ClaimView(discord.ui.View):
             )
             return
 
-        try:
-            banco.registrar_claim(interaction.guild_id, interaction.user.id, self.waifu)
-        except sqlite3.IntegrityError:
+        if not await banco.registrar_claim(interaction.guild_id, interaction.user.id, self.waifu):
             await interaction.response.send_message("Essa waifu já tem dono 😢", ephemeral=True)
             return
 
@@ -170,7 +126,7 @@ class Waifus(commands.Cog):
     async def rolar(self, ctx: commands.Context):
         """Sorteia uma waifu (limite de 10 rolls por hora)."""
         # Confere o limite antes de buscar na API
-        restantes, reseta_em = banco.rolls_info(ctx.guild.id, ctx.author.id)
+        restantes, reseta_em = await banco.rolls_info(ctx.guild.id, ctx.author.id)
         if restantes <= 0:
             await ctx.send(
                 f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
@@ -181,11 +137,14 @@ class Waifus(commands.Cog):
             waifu = await buscar_waifu()
 
         if waifu is None:
-            await ctx.send("Não consegui buscar uma waifu agora, tenta de novo 😅")
+            await ctx.send(
+                "Não consegui buscar uma waifu agora, tenta de novo 😅 "
+                "(se isso se repetir, o catálogo pode não ter sido importado ainda)"
+            )
             return
 
         # Só gasta o roll depois que a busca deu certo
-        ok, restantes, reseta_em = banco.usar_roll(ctx.guild.id, ctx.author.id)
+        ok, restantes, reseta_em = await banco.usar_roll(ctx.guild.id, ctx.author.id)
         if not ok:
             await ctx.send(
                 f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
@@ -195,7 +154,7 @@ class Waifus(commands.Cog):
         embed = montar_embed(waifu)
         info_rolls = f"Rolls restantes: {restantes}/{banco.MAX_ROLLS}"
 
-        dono_id = banco.dono_da_waifu(ctx.guild.id, waifu["id"])
+        dono_id = await banco.dono_da_waifu(ctx.guild.id, waifu["id"])
         if dono_id:
             membro = ctx.guild.get_member(dono_id)
             nome = membro.display_name if membro else "alguém"
@@ -213,7 +172,7 @@ class Waifus(commands.Cog):
     async def colecao(self, ctx: commands.Context, membro: discord.Member = None):
         """Mostra a coleção de waifus. Uso: colecao [@membro]"""
         membro = membro or ctx.author
-        linhas = banco.lista_colecao(ctx.guild.id, membro.id)
+        linhas = await banco.lista_colecao(ctx.guild.id, membro.id)
 
         if not linhas:
             await ctx.send(f"{membro.display_name} ainda não tem nenhuma waifu.")

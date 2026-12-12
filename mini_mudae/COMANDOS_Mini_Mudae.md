@@ -18,8 +18,9 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | 🟣 Épica | 6% | 51–200 | 8.4 a 9.4 | 710 a 880 |
 | 🔵 Rara | 15% | 201–500 | 6.8 a 8.4 | 460 a 710 |
 | 🟢 Incomum | 27% | 501–1000 | 4.7 a 6.8 | 220 a 460 |
-| ⚪ Comum | 50% | 1001–2000 | 1.0 a 4.7 | 10 a 220 |
+| ⚪ Comum | 50% | 1001 até o fim do catálogo | 1.0 a 4.7 (do 2000º em diante fica em 1.0) | 10 a 220 |
 
+O catálogo tem **todas as personagens femininas do AniList** (importadas com `importar_anilist.py`, veja `DEPLOY.md`). A posição é o ranking por favoritos entre elas.
 As chances ficam na lista `RARIDADES` do `waifus.py` e dá pra mudar à vontade.
 
 ## Regras do jogo
@@ -29,7 +30,7 @@ As chances ficam na lista `RARIDADES` do `waifus.py` e dá pra mudar à vontade.
 - O botão Claim some depois de 60 segundos.
 
 ## Arquivos da pasta
-- `banco.py`: banco de dados SQLite (não tem comandos).
+- `banco.py`: banco de dados PostgreSQL/Neon (não tem comandos).
 - `waifus.py`: `$w` e `$colecao`.
 - `economia.py`: `$saldo` e `$vender`.
 - `tempo.py`: `$tu`.

@@ -30,13 +30,13 @@ class Tempo(commands.Cog):
         membro = membro or ctx.author
         agora = int(time.time())
 
-        liberado_em = banco.proximo_claim(ctx.guild.id, membro.id)
+        liberado_em = await banco.proximo_claim(ctx.guild.id, membro.id)
         if liberado_em <= agora:
             claim = "✅ **Disponível agora!**"
         else:
             claim = f"⏳ Daqui a **{formatar_duracao(liberado_em - agora)}** (às <t:{liberado_em}:t>)"
 
-        restantes, reseta_em = banco.rolls_info(ctx.guild.id, membro.id)
+        restantes, reseta_em = await banco.rolls_info(ctx.guild.id, membro.id)
         if reseta_em > agora:
             rolls = (
                 f"🎲 **{restantes}/{banco.MAX_ROLLS}** restantes — "

@@ -21,7 +21,7 @@ class ConfirmarReset(discord.ui.View):
 
     @discord.ui.button(label="Confirmar reset", emoji="⚠️", style=discord.ButtonStyle.danger)
     async def confirmar(self, interaction: discord.Interaction, button: discord.ui.Button):
-        waifus, jogadores = banco.resetar_servidor(self.guild_id)
+        waifus, jogadores = await banco.resetar_servidor(self.guild_id)
         await interaction.response.edit_message(
             content=(
                 f"✅ Tudo reiniciado! Foram apagadas **{waifus}** waifus "
@@ -55,7 +55,7 @@ class Reset(commands.Cog):
     @commands.has_permissions(administrator=True)
     async def resetar(self, ctx: commands.Context):
         """Apaga waifus, esmeraldas e tempos de espera de TODOS os jogadores do servidor."""
-        waifus, jogadores = banco.contagem_servidor(ctx.guild.id)
+        waifus, jogadores = await banco.contagem_servidor(ctx.guild.id)
         view = ConfirmarReset(ctx.author.id, ctx.guild.id)
         view.message = await ctx.send(
             f"⚠️ **Atenção!** Isso vai apagar **{waifus}** waifus e as esmeraldas e o tempo de espera "

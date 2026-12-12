@@ -16,9 +16,9 @@ class Economia(commands.Cog):
     @commands.guild_only()
     async def saldo(self, ctx: commands.Context):
         """Mostra suas esmeraldas, sua coleção e quando pode pegar outra waifu."""
-        esmeraldas = banco.saldo(ctx.guild.id, ctx.author.id)
-        qtd, total = banco.resumo(ctx.guild.id, ctx.author.id)
-        liberado_em = banco.proximo_claim(ctx.guild.id, ctx.author.id)
+        esmeraldas = await banco.saldo(ctx.guild.id, ctx.author.id)
+        qtd, total = await banco.resumo(ctx.guild.id, ctx.author.id)
+        liberado_em = await banco.proximo_claim(ctx.guild.id, ctx.author.id)
 
         if liberado_em <= int(time.time()):
             status = "✅ Disponível agora"
@@ -35,7 +35,7 @@ class Economia(commands.Cog):
     @commands.guild_only()
     async def vender(self, ctx: commands.Context, *, nome: str):
         """Vende uma waifu sua pelo valor dela. Uso: vender <nome>"""
-        achadas = banco.buscar_waifus(ctx.guild.id, ctx.author.id, nome)
+        achadas = await banco.buscar_waifus(ctx.guild.id, ctx.author.id, nome)
 
         if not achadas:
             await ctx.send("Você não tem nenhuma waifu com esse nome.")
@@ -52,8 +52,8 @@ class Economia(commands.Cog):
             return
 
         character_id, nome_waifu, _ = achadas[0]
-        valor = banco.vender_waifu(ctx.guild.id, ctx.author.id, character_id)
-        novo_saldo = banco.saldo(ctx.guild.id, ctx.author.id)
+        valor = await banco.vender_waifu(ctx.guild.id, ctx.author.id, character_id)
+        novo_saldo = await banco.saldo(ctx.guild.id, ctx.author.id)
         await ctx.send(
             f"💰 Você vendeu **{nome_waifu}** por {banco.EMOJI_ESMERALDA} **{valor}** esmeraldas. "
             f"Saldo: **{novo_saldo}**."
