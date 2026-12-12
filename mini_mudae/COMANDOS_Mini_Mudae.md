@@ -25,17 +25,20 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$emoji [<emoji> \| padrao]` | `$emojiouro` | Mostra o emoji do ouro do servidor. Com a permissão *Gerenciar Servidor*, troca por outro (ex.: o emoji personalizado do ouro de leprechaun) ou volta ao padrão. |
 | `$resetar` | `$reset` | **Só administradores.** Apaga waifus, ouro, rolls, tempos de espera e o perfil do harem de todos do servidor (pede confirmação). |
 
-## Raridades (chance de sair em cada roll)
-| Raridade | Chance | Posição no ranking do AniList | Nota aproximada | Valor aproximado |
-|---|---|---|---|---|
-| 🌟 Lendária | 2% | 1–50 | 9.4 a 10 | 880 a 1000 |
-| 🟣 Épica | 6% | 51–200 | 8.4 a 9.4 | 710 a 880 |
-| 🔵 Rara | 15% | 201–500 | 6.8 a 8.4 | 460 a 710 |
-| 🟢 Incomum | 27% | 501–1000 | 4.7 a 6.8 | 220 a 460 |
-| ⚪ Comum | 50% | 1001 até o fim do catálogo | 1.0 a 4.7 (do 2000º em diante fica em 1.0) | 10 a 220 |
+## Sorteio e raridades (estilo Mudae)
+O sorteio é **uniforme**: toda personagem do catálogo tem a mesma chance de sair em cada roll, seja a mais famosa ou a menos conhecida. Só entram no sorteio as personagens que já têm ranking (`importar_anilist.py --so-rank`, veja `DEPLOY.md`).
 
-O catálogo tem **todas as personagens femininas do AniList** (importadas com `importar_anilist.py`, veja `DEPLOY.md`). A posição é o ranking por favoritos entre elas.
-As chances ficam na lista `RARIDADES` do `waifus.py` e dá pra mudar à vontade.
+A raridade não muda a chance, ela só define a cor e o emoji do cartão. Nota e valor seguem a posição no ranking do AniList:
+
+| Raridade | Posição no ranking do AniList | Nota aproximada | Valor aproximado |
+|---|---|---|---|
+| 🌟 Lendária | 1–50 | 9.4 a 10 | 880 a 1000 |
+| 🟣 Épica | 51–200 | 8.4 a 9.4 | 710 a 880 |
+| 🔵 Rara | 201–500 | 6.8 a 8.4 | 460 a 710 |
+| 🟢 Incomum | 501–1000 | 4.7 a 6.8 | 220 a 460 |
+| ⚪ Comum | 1001 até o fim do catálogo | 1.0 a 4.7 (do 2000º em diante fica em 1.0) | 10 a 220 |
+
+O catálogo tem **todas as personagens femininas do AniList** (importadas com `importar_anilist.py`). A posição é o ranking por favoritos entre elas. As faixas ficam na lista `RARIDADES` do `waifus.py`.
 
 ## Regras do jogo
 - Moeda: **ouro de leprechaun**. O emoji padrão vem da variável `EMOJI_OURO` do `.env` (se não existir, usa 🪙) e cada servidor pode trocar o seu com `$emoji`. A imagem do emoji está em `assets/ouro_leprechaun.png`: suba no servidor (Configurações → Emojis) com o nome `ouro` e use `$emoji <:ouro:ID>`.

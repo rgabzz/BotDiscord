@@ -1,4 +1,3 @@
-import random
 import time
 
 import discord
@@ -11,15 +10,16 @@ from . import banco
 # O "rank" é a posição por favoritos no AniList (1 = a mais favoritada).
 NOTA_RANK_MAX = 2000  # a partir dessa posição a nota fica no mínimo (1.0)
 
-# Raridades: quanto mais valiosa a personagem, menor a chance de sair.
-# "ranks" é a faixa de posições no ranking (None = até o fim do catálogo).
-# "chance" é a % de sair essa raridade em cada roll (a soma deve dar 100).
+# Estilo Mudae: o sorteio é UNIFORME. Toda personagem do catálogo tem a mesma chance
+# de sair, não importa o ranking. A raridade abaixo é só visual (cor e emoji do
+# cartão, e o valor/nota seguem o ranking): "ranks" é a faixa de posições
+# (None = até o fim do catálogo).
 RARIDADES = [
-    {"nome": "Lendária", "emoji": "🌟", "cor": 0xFFD700, "chance": 2,  "ranks": (1, 50)},
-    {"nome": "Épica",    "emoji": "🟣", "cor": 0x9B59B6, "chance": 6,  "ranks": (51, 200)},
-    {"nome": "Rara",     "emoji": "🔵", "cor": 0x3498DB, "chance": 15, "ranks": (201, 500)},
-    {"nome": "Incomum",  "emoji": "🟢", "cor": 0x2ECC71, "chance": 27, "ranks": (501, 1000)},
-    {"nome": "Comum",    "emoji": "⚪", "cor": 0x95A5A6, "chance": 50, "ranks": (1001, None)},
+    {"nome": "Lendária", "emoji": "🌟", "cor": 0xFFD700, "ranks": (1, 50)},
+    {"nome": "Épica",    "emoji": "🟣", "cor": 0x9B59B6, "ranks": (51, 200)},
+    {"nome": "Rara",     "emoji": "🔵", "cor": 0x3498DB, "ranks": (201, 500)},
+    {"nome": "Incomum",  "emoji": "🟢", "cor": 0x2ECC71, "ranks": (501, 1000)},
+    {"nome": "Comum",    "emoji": "⚪", "cor": 0x95A5A6, "ranks": (1001, None)},
 ]
 
 
@@ -45,18 +45,13 @@ def cortar(texto: str, limite: int) -> str:
     return texto if len(texto) <= limite else texto[: limite - 1] + "…"
 
 
-def sortear_raridade() -> dict:
-    return random.choices(RARIDADES, weights=[r["chance"] for r in RARIDADES])[0]
-
-
 # ---------- Sorteio (a partir do banco) ----------
 async def buscar_waifu():
-    """Sorteia a raridade e depois uma personagem dela. Retorna um dict ou None."""
-    raridade = sortear_raridade()
-    rank_ini, rank_fim = raridade["ranks"]
-    p = await banco.sortear_personagem(rank_ini, rank_fim or 10**9)
+    """Sorteia uma personagem qualquer do catálogo, todas com a mesma chance. Retorna um dict ou None."""
+    p = await banco.sortear_personagem(1, 10**9)  # o banco limita ao tamanho do catálogo
     if p is None:
         return None
+    raridade = raridade_por_rank(p["rank"])
     nota, valor = calcular_nota_valor(p["rank"])
     return {
         "id": p["id"],
