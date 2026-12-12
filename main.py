@@ -29,6 +29,8 @@ EXTENSOES = [
     "mini_mudae.reset",
     "mini_mudae.tempo",
     "mini_mudae.wishlist",
+    "mini_mudae.apostas",
+    "mini_mudae.desafio",
 ]
 
 intents = discord.Intents.default()

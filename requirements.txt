@@ -2,3 +2,4 @@ discord.py>=2.4
 python-dotenv
 aiohttp
 asyncpg>=0.29
+Pillow>=10

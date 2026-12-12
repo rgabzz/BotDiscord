@@ -25,6 +25,9 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$wish <nome> [\| obra]` | `$desejar` | Põe uma personagem na sua wishlist (até 20). Quando alguém der roll nela, o bot te marca. |
 | `$unwish <nome> [\| obra]` | `$wr`, `$wishremove` | Tira uma personagem da sua wishlist. |
 | `$wishlist [@membro]` | `$wl`, `$desejos` | Mostra a wishlist e quem é dono de cada personagem. |
+| `$corrida` | `$cavalos` | **Só administradores.** Abre uma corrida com 5 cavalos. Cada um clica no cavalo, digita quanto apostar (60 s), e quem acertar recebe **5x**. |
+| `$roleta` | | Qualquer pessoa abre, sem pagar nada por isso. Aposte em 🔴 ou ⚫ (**2x**) ou 🟢 (**36x**), em 30 s. |
+| `$desafio <prêmio> [top]` | `$quemeh` | **Só administradores.** Mostra uma waifu borrada; o primeiro a escrever o nome leva o prêmio. `top` é de quantas mais famosas sortear (padrão 200). |
 | `$vender <nome>` | `$divorce`, `$sell` | Vende uma waifu sua pelo valor dela. Ela volta pro sorteio. |
 | `$emoji [<emoji> \| padrao]` | `$emojiouro` | Mostra o emoji do ouro do servidor. Com a permissão *Gerenciar Servidor*, troca por outro (ex.: o emoji personalizado do ouro de leprechaun) ou volta ao padrão. |
 | `$resetar` | `$reset` | **Só administradores.** Apaga waifus, ouro, rolls, tempos de espera e o perfil do harem de todos do servidor (pede confirmação). |
@@ -64,5 +67,7 @@ O catálogo tem **todas as personagens femininas do AniList** (importadas com `i
 - `trocas.py`: `$dar` e `$trocar` (com botões de confirmação).
 - `ranking.py`: `$top`.
 - `tempo.py`: `$tu`.
+- `apostas.py`: `$corrida` e `$roleta`. Cada um pode apostar até **100 de ouro por hora**, somando os dois jogos (`LIMITE_APOSTAS` no `banco.py`).
+- `desafio.py`: `$desafio`.
 - `wishlist.py`: `$wish`, `$unwish` e `$wishlist`.
 - `reset.py`: `$resetar`.

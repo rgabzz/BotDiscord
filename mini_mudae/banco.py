@@ -18,6 +18,8 @@ DAILY_OURO = 100                  # ouro do $daily
 COOLDOWN_DAILY = 24 * 60 * 60     # 1 daily a cada 24 h (em segundos)
 MAX_ROLLS = 10            # rolls por janela
 JANELA_ROLLS = 60 * 60    # a janela de rolls dura 1 hora
+LIMITE_APOSTAS = 100      # máximo de ouro que cada um pode apostar por janela ($corrida + $roleta)
+JANELA_APOSTAS = 60 * 60  # a janela de apostas dura 1 hora
 # Emoji da moeda (ouro de leprechaun). Padrão do bot: variável EMOJI_OURO no .env
 # (ex.: <:ouro:123456789012345678>). Cada servidor pode trocar o seu com `$emoji`.
 EMOJI_PADRAO = os.getenv("EMOJI_OURO", "🪙")
@@ -93,6 +95,21 @@ CREATE TABLE IF NOT EXISTS wishlist (
     PRIMARY KEY (guild_id, user_id, character_id)
 );
 CREATE INDEX IF NOT EXISTS wishlist_personagem_idx ON wishlist (guild_id, character_id);
+
+-- Apostas em andamento ($corrida, $roleta). O ouro fica "preso" aqui até o resultado;
+-- se o bot reiniciar no meio, ele devolve tudo ao ligar.
+CREATE TABLE IF NOT EXISTS apostas (
+    rodada   TEXT    NOT NULL,
+    guild_id BIGINT  NOT NULL,
+    user_id  BIGINT  NOT NULL,
+    opcao    TEXT    NOT NULL,
+    valor    INTEGER NOT NULL CHECK (valor > 0),
+    PRIMARY KEY (rodada, user_id)
+);
+
+-- Limite de ouro apostado por hora
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS apostado        INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS apostado_inicio BIGINT  NOT NULL DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS meta (
     chave TEXT PRIMARY KEY,
@@ -210,6 +227,15 @@ async def _fetchval(sql, *args):
 async def total_ranqueado() -> int:
     """Quantas personagens têm posição no ranking."""
     return await _fetchval("SELECT COALESCE(MAX(rank), 0) FROM personagens") or 0
+
+
+async def personagem_por_rank(rank: int):
+    row = await _fetchrow(
+        "SELECT id, name, series, image, favoritos, rank FROM personagens "
+        "WHERE rank >= $1 ORDER BY rank LIMIT 1",
+        rank,
+    )
+    return dict(row) if row else None
 
 
 async def sortear_personagem(guild_id: int):
@@ -750,6 +776,108 @@ async def ranking_servidor(guild_id: int, por: str = "valor"):
     return [(r["owner_id"], r["qtd"], int(r["total"])) for r in rows]
 
 
+# ---------- Jogos ----------
+_SOMAR_OURO = """
+    INSERT INTO jogadores (guild_id, user_id, esmeraldas) VALUES ($1, $2, $3)
+    ON CONFLICT (guild_id, user_id) DO UPDATE SET esmeraldas = jogadores.esmeraldas + excluded.esmeraldas
+"""
+
+
+async def somar_ouro(guild_id: int, user_id: int, quantia: int):
+    await _fetch(_SOMAR_OURO, guild_id, user_id, quantia)
+
+
+async def apostar(rodada: str, guild_id: int, user_id: int, opcao: str, valor: int) -> str:
+    """Desconta o ouro e guarda a aposta. Retorna 'ok', 'sem_ouro', 'limite' ou 'ja_apostou'."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            try:
+                async with con.transaction():
+                    agora = int(time.time())
+                    # confere saldo e limite no mesmo comando, pra duas apostas juntas não furarem
+                    pagou = await con.fetchval(
+                        """
+                        UPDATE jogadores SET
+                            esmeraldas = esmeraldas - $3,
+                            apostado = CASE WHEN $4 - apostado_inicio >= $5 THEN $3 ELSE apostado + $3 END,
+                            apostado_inicio = CASE WHEN $4 - apostado_inicio >= $5 THEN $4 ELSE apostado_inicio END
+                        WHERE guild_id = $1 AND user_id = $2 AND esmeraldas >= $3
+                          AND CASE WHEN $4 - apostado_inicio >= $5 THEN 0 ELSE apostado END + $3 <= $6
+                        RETURNING 1
+                        """,
+                        guild_id, user_id, valor, agora, JANELA_APOSTAS, LIMITE_APOSTAS,
+                    )
+                    if not pagou:
+                        saldo_atual = await con.fetchval(
+                            "SELECT esmeraldas FROM jogadores WHERE guild_id = $1 AND user_id = $2",
+                            guild_id, user_id,
+                        )
+                        return "sem_ouro" if (saldo_atual or 0) < valor else "limite"
+                    entrou = await con.fetchval(
+                        "INSERT INTO apostas (rodada, guild_id, user_id, opcao, valor) "
+                        "VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING 1",
+                        rodada, guild_id, user_id, opcao, valor,
+                    )
+                    if not entrou:
+                        raise _Abortar  # devolve o ouro descontado
+                    return "ok"
+            except _Abortar:
+                return "ja_apostou"
+    return await _com_retry(op)
+
+
+async def limite_apostas(guild_id: int, user_id: int):
+    """Retorna (quanto ainda pode apostar, timestamp em que o limite volta; 0 se está cheio)."""
+    row = await _fetchrow(
+        "SELECT apostado, apostado_inicio FROM jogadores WHERE guild_id = $1 AND user_id = $2",
+        guild_id, user_id,
+    )
+    if not row or int(time.time()) - row["apostado_inicio"] >= JANELA_APOSTAS:
+        return LIMITE_APOSTAS, 0
+    return max(LIMITE_APOSTAS - row["apostado"], 0), row["apostado_inicio"] + JANELA_APOSTAS
+
+
+async def pagar_rodada(rodada: str, vencedora: str, multiplicador: int):
+    """Encerra a rodada: paga quem acertou e apaga as apostas, tudo junto.
+    Retorna [(user_id, opção, valor apostado, ouro recebido)]."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                rows = await con.fetch(
+                    "DELETE FROM apostas WHERE rodada = $1 RETURNING guild_id, user_id, opcao, valor", rodada
+                )
+                resultado = []
+                for r in rows:
+                    ganho = r["valor"] * multiplicador if r["opcao"] == vencedora else 0
+                    if ganho:
+                        await con.execute(_SOMAR_OURO, r["guild_id"], r["user_id"], ganho)
+                    resultado.append((r["user_id"], r["opcao"], r["valor"], ganho))
+                return resultado
+    return await _com_retry(op)
+
+
+async def devolver_apostas(rodada: str | None = None) -> int:
+    """Devolve o ouro de apostas sem resultado (de uma rodada, ou de todas). Retorna quantas."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                rows = await con.fetch(
+                    "DELETE FROM apostas WHERE $1::text IS NULL OR rodada = $1 "
+                    "RETURNING guild_id, user_id, valor",
+                    rodada,
+                )
+                for r in rows:
+                    await con.execute(_SOMAR_OURO, r["guild_id"], r["user_id"], r["valor"])
+                    # aposta devolvida não conta no limite
+                    await con.execute(
+                        "UPDATE jogadores SET apostado = GREATEST(apostado - $3, 0) "
+                        "WHERE guild_id = $1 AND user_id = $2",
+                        r["guild_id"], r["user_id"], r["valor"],
+                    )
+                return len(rows)
+    return await _com_retry(op)
+
+
 # ---------- Reset ----------
 async def contagem_servidor(guild_id: int):
     """Retorna (quantidade de waifus, quantidade de jogadores) do servidor."""
@@ -763,6 +891,7 @@ async def resetar_servidor(guild_id: int):
     async def op(pool):
         async with pool.acquire() as con:
             async with con.transaction():
+                await con.execute("DELETE FROM apostas WHERE guild_id = $1", guild_id)
                 w = await con.execute("DELETE FROM waifus WHERE guild_id = $1", guild_id)
                 j = await con.execute("DELETE FROM jogadores WHERE guild_id = $1", guild_id)
                 return int(w.split()[-1]), int(j.split()[-1])
