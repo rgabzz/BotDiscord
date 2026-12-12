@@ -1,5 +1,6 @@
 """Apostas com o ouro do jogo: corrida de cavalos (só admin abre) e roleta (qualquer um abre)."""
 import asyncio
+import itertools
 import random
 import traceback
 import uuid
@@ -11,8 +12,9 @@ from . import banco, conquistas
 
 TEMPO_CORRIDA = 60   # segundos pra apostar na corrida
 TEMPO_ROLETA = 30    # segundos pra apostar na roleta
-PISTA = 14           # comprimento da pista, em caracteres
-PAUSA_QUADRO = 1.5   # segundos entre os quadros da corrida
+PISTA = 12           # comprimento da pista, em caracteres (curta pra não quebrar no celular)
+QUADROS = 8          # quantas vezes a corrida atualiza na tela
+PAUSA_QUADRO = 1.3   # segundos entre os quadros (menos que isso o Discord começa a segurar as edições)
 
 CAVALOS = {"1": "Pé de Pano", "2": "Relâmpago", "3": "Tartaruga", "4": "Alazão", "5": "Pangaré"}
 PAGA_CAVALO = len(CAVALOS)  # 5 cavalos com a mesma chance, paga 5x
@@ -25,29 +27,25 @@ CORES = {
 }
 
 
-def quadros_da_corrida(vencedor: str, passos: int = 5) -> list[dict]:
-    """Posições de cada cavalo em cada quadro. Só o vencedor cruza a chegada."""
-    finais = {c: PISTA if c == vencedor else random.randint(PISTA - 6, PISTA - 1) for c in CAVALOS}
-    atual = {c: 0 for c in CAVALOS}
-    quadros = []
-    for passo in range(1, passos + 1):
-        for c, fim in finais.items():
-            if passo == passos:
-                atual[c] = fim
-            else:
-                alvo = fim * passo // passos + random.randint(-2, 2)
-                atual[c] = max(atual[c], min(alvo, fim - 1))
-        quadros.append(dict(atual))
-    return quadros
+def quadros_da_corrida(vencedor: str) -> list[dict]:
+    """Posições de cada cavalo em cada quadro. Todo cavalo anda 1 ou 2 casas por quadro
+    (ninguém fica parado) e só o vencedor cruza a chegada, no último."""
+    caminhos = {}
+    for c in CAVALOS:
+        fim = PISTA if c == vencedor else random.randint(QUADROS, PISTA - 1)
+        passos = [2] * (fim - QUADROS) + [1] * (2 * QUADROS - fim)
+        random.shuffle(passos)  # quando cada um dá o arranque varia, então a liderança muda
+        caminhos[c] = list(itertools.accumulate(passos))
+    return [{c: caminho[i] for c, caminho in caminhos.items()} for i in range(QUADROS)]
 
 
 def desenhar_pista(posicoes: dict) -> str:
-    linhas = []
-    for c, nome in CAVALOS.items():
-        p = posicoes[c]
-        # os "|" garantem que nenhum dos trechos fique vazio (o Discord quebraria o bloco)
-        linhas.append(f"`{c}` 🏁`|{' ' * (PISTA - p)}`🏇`{'·' * p}|` {nome}")
-    return "\n".join(linhas)
+    """Pista num bloco de código (letras de mesma largura). A chegada fica à esquerda."""
+    linhas = [
+        f"{c} 🏁|{' ' * (PISTA - posicoes[c])}🏇{'·' * posicoes[c]}| {nome}"
+        for c, nome in CAVALOS.items()
+    ]
+    return "```\n" + "\n".join(linhas) + "\n```"
 
 
 def resumo_apostas(resultado: list, emoji: str) -> str:
@@ -202,10 +200,20 @@ class Apostas(commands.Cog):
 
             vencedor = random.choice(list(CAVALOS))
             embed.clear_fields()
+            embed.description = "Apostas encerradas! A corrida está rolando logo abaixo 👇"
+            await msg.edit(embed=embed, view=mesa)
+
+            # mensagem nova: a corrida aparece no fim do chat, depois dos avisos de aposta
+            pista = discord.Embed(
+                title="🏇 E foi dada a largada!",
+                description=desenhar_pista(largada),
+                color=discord.Color.dark_green(),
+            )
+            corrida = await ctx.send(embed=pista)
             for quadro in quadros_da_corrida(vencedor):
-                embed.description = desenhar_pista(quadro)
-                await msg.edit(embed=embed, view=mesa)
                 await asyncio.sleep(PAUSA_QUADRO)
+                pista.description = desenhar_pista(quadro)
+                await corrida.edit(embed=pista)
 
             resultado = await banco.pagar_rodada(mesa.rodada, vencedor, PAGA_CAVALO)
             await ctx.send(

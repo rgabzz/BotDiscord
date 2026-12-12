@@ -26,7 +26,7 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$wish <nome> [\| obra]` | `$desejar` | Põe uma personagem na sua wishlist (até 20). Quando alguém der roll nela, o bot te marca. |
 | `$unwish <nome> [\| obra]` | `$wr`, `$wishremove` | Tira uma personagem da sua wishlist. |
 | `$wishlist [@membro]` | `$wl`, `$desejos` | Mostra a wishlist e quem é dono de cada personagem. |
-| `$corrida` | `$cavalos` | **Só administradores.** Abre uma corrida com 5 cavalos. Cada um clica no cavalo, digita quanto apostar (60 s), e quem acertar recebe **5x**. |
+| `$corrida` | `$cavalos` | **Só administradores.** Abre uma corrida com 5 cavalos. Cada um clica no cavalo, digita quanto apostar (60 s), e quem acertar recebe **5x**. Quando as apostas fecham, a corrida aparece animada numa mensagem nova. |
 | `$roleta` | | Qualquer pessoa abre, sem pagar nada por isso. Aposte em 🔴 ou ⚫ (**2x**) ou 🟢 (**36x**), em 30 s. |
 | `$desafio <prêmio> [top]` | `$quemeh` | **Só administradores.** Mostra uma waifu borrada; o primeiro a escrever o nome leva o prêmio **+ 1 recarga de rolls** (`RECARGAS_DESAFIO` no `desafio.py`; 0 desliga). `top` é de quantas mais famosas sortear (padrão 200). |
 | `$duelo @membro <sua waifu> \| <waifu dele(a)>` | `$duel`, `$x1` | As duas brigam se a pessoa aceitar. Nota maior dá vantagem, mas a zebra pode ganhar. Não vale ouro. |
