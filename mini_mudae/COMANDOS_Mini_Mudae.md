@@ -28,6 +28,7 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$wishlist [@membro]` | `$wl`, `$desejos` | Mostra a wishlist e quem é dono de cada personagem. |
 | `$corrida` | `$cavalos` | **Só administradores.** Abre uma corrida com 5 cavalos. Cada um clica no cavalo, digita quanto apostar (60 s), e quem acertar recebe **5x**. Quando as apostas fecham, a corrida aparece animada numa mensagem nova. |
 | `$roleta` | | Qualquer pessoa abre, sem pagar nada por isso. Aposte em 🔴 ou ⚫ (**2x**) ou 🟢 (**36x**), em 30 s. |
+| `$anime <prêmio>` | `$adivinheanime`, `$cena` | **Só administradores.** Mostra uma cena de um anime popular; quem escrever o nome primeiro (inglês ou japonês) leva o prêmio + 1 recarga. Depois de 40 s vem outra cena, e depois a primeira letra. |
 | `$desafio <prêmio> [top]` | `$quemeh` | **Só administradores.** Mostra uma waifu borrada; o primeiro a escrever o nome leva o prêmio **+ 1 recarga de rolls** (`RECARGAS_DESAFIO` no `desafio.py`; 0 desliga). `top` é de quantas mais famosas sortear (padrão 200). |
 | `$duelo @membro <sua waifu> \| <waifu dele(a)>` | `$duel`, `$x1` | As duas brigam se a pessoa aceitar. Nota maior dá vantagem, mas a zebra pode ganhar. Não vale ouro. |
 | `$boss <prêmio> [vida]` | | **Só administradores.** Todos atacam por 90 s; se o boss cair, o prêmio é dividido pelo dano (vida padrão 2000) e os **3 que mais bateram ganham 1 recarga de rolls** (`RECARGAS_TOP` no `boss.py`; 0 desliga). |
@@ -101,6 +102,7 @@ Os ajustes ficam no topo do `loja.py` (`ITENS_VITRINE`, `DURACAO_VITRINE`, `LIMI
 - `tempo.py`: `$tu` e `$rolls`.
 - `apostas.py`: `$corrida` e `$roleta`. Cada um pode apostar até **100 de ouro por hora**, somando os dois jogos (`LIMITE_APOSTAS` no `banco.py`).
 - `desafio.py`: `$desafio`.
+- `anime.py`: `$anime`.
 - `duelo.py`, `boss.py`, `conquistas.py`: `$duelo`, `$boss` e `$conquistas`.
 - `wishlist.py`: `$wish`, `$unwish` e `$wishlist`.
 - `reset.py`: `$resetar`.

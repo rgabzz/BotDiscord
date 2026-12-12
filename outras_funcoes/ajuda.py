@@ -45,6 +45,7 @@ CATEGORIAS = [
         ("corrida", "", "🔒 Admin: corrida de cavalos com apostas"),
         ("roleta", "", "Roleta com apostas"),
         ("desafio", "<prêmio> [top]", "🔒 Admin: adivinhe a waifu borrada"),
+        ("anime", "<prêmio>", "🔒 Admin: adivinhe o anime pela cena"),
         ("conquistas", "[@membro]", "Suas conquistas do mini-mudae"),
     ]),
     ("🧰", "Utilidades e moderação", [

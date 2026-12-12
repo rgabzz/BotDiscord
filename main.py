@@ -33,6 +33,7 @@ EXTENSOES = [
     "mini_mudae.wishlist",
     "mini_mudae.apostas",
     "mini_mudae.desafio",
+    "mini_mudae.anime",
     "mini_mudae.conquistas",
     "mini_mudae.duelo",
     "mini_mudae.boss",
