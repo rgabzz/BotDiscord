@@ -17,6 +17,7 @@ PREFIXO = "$"
 # Pra adicionar uma função nova: crie o arquivo na pasta e coloque o nome aqui.
 EXTENSOES = [
     "erros",
+    "outras_funcoes.ajuda",
     "outras_funcoes.basico",
     "outras_funcoes.enquetes",
     "mod.moderacao",
@@ -31,6 +32,9 @@ EXTENSOES = [
     "mini_mudae.wishlist",
     "mini_mudae.apostas",
     "mini_mudae.desafio",
+    "mini_mudae.conquistas",
+    "mini_mudae.duelo",
+    "mini_mudae.boss",
 ]
 
 intents = discord.Intents.default()
@@ -62,7 +66,7 @@ class MeuBot(commands.Bot):
         print(f"Bot online como {self.user}")
 
 
-bot = MeuBot(command_prefix=PREFIXO, intents=intents)
+bot = MeuBot(command_prefix=PREFIXO, intents=intents, help_command=None)
 
 if not TOKEN:
     raise SystemExit("Defina DISCORD_TOKEN no arquivo .env")

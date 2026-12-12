@@ -111,6 +111,21 @@ CREATE TABLE IF NOT EXISTS apostas (
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS apostado        INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS apostado_inicio BIGINT  NOT NULL DEFAULT 0;
 
+-- Conquistas do mini-mudae e os contadores que liberam algumas delas
+CREATE TABLE IF NOT EXISTS estatisticas (
+    guild_id BIGINT  NOT NULL,
+    user_id  BIGINT  NOT NULL,
+    chave    TEXT    NOT NULL,
+    valor    INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id, chave)
+);
+CREATE TABLE IF NOT EXISTS conquistas (
+    guild_id  BIGINT NOT NULL,
+    user_id   BIGINT NOT NULL,
+    conquista TEXT   NOT NULL,
+    PRIMARY KEY (guild_id, user_id, conquista)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     chave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
@@ -878,6 +893,78 @@ async def devolver_apostas(rodada: str | None = None) -> int:
     return await _com_retry(op)
 
 
+# ---------- Boss e conquistas ----------
+_SOMAR_STAT = """
+    INSERT INTO estatisticas (guild_id, user_id, chave, valor) VALUES ($1, $2, $3, 1)
+    ON CONFLICT (guild_id, user_id, chave) DO UPDATE SET valor = estatisticas.valor + 1
+"""
+
+
+async def somar_stat(guild_id: int, user_id: int, chave: str):
+    await _fetch(_SOMAR_STAT, guild_id, user_id, chave)
+
+
+async def poder_harem(guild_id: int, user_id: int) -> int:
+    """Soma das notas das 5 melhores waifus do jogador (0 a 50)."""
+    return round(await _fetchval(
+        "SELECT COALESCE(SUM(nota), 0) FROM (SELECT nota FROM waifus "
+        "WHERE guild_id = $1 AND owner_id = $2 ORDER BY nota DESC LIMIT 5) t",
+        guild_id, user_id,
+    ))
+
+
+async def premiar_boss(guild_id: int, partes: dict):
+    """Paga cada participante e conta o boss derrotado, tudo junto."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                for user_id, ouro in partes.items():
+                    await con.execute(_SOMAR_OURO, guild_id, user_id, ouro)
+                    await con.execute(_SOMAR_STAT, guild_id, user_id, "bosses")
+    await _com_retry(op)
+
+
+async def dados_conquistas(guild_id: int, user_id: int) -> dict:
+    """Todos os números que as conquistas usam."""
+    row = await _fetchrow(
+        """
+        SELECT COUNT(*) AS waifus,
+               COUNT(*) FILTER (WHERE p.rank <= 50) AS lendarias,
+               COUNT(*) FILTER (WHERE p.rank > 1000) AS comuns,
+               COALESCE((SELECT esmeraldas FROM jogadores WHERE guild_id = $1 AND user_id = $2), 0) AS ouro
+        FROM waifus w LEFT JOIN personagens p ON p.id = w.character_id
+        WHERE w.guild_id = $1 AND w.owner_id = $2
+        """,
+        guild_id, user_id,
+    )
+    dados = dict(row)
+    stats = await _fetch(
+        "SELECT chave, valor FROM estatisticas WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+    )
+    dados.update({r["chave"]: r["valor"] for r in stats})
+    dados["falido"] = int(dados["ouro"] == 0 and dados.get("derrotas_aposta", 0) > 0)
+    return dados
+
+
+async def liberar_conquistas(guild_id: int, user_id: int, ids: list) -> list:
+    """Grava as conquistas e retorna só as que ainda não tinha."""
+    if not ids:
+        return []
+    rows = await _fetch(
+        "INSERT INTO conquistas (guild_id, user_id, conquista) "
+        "SELECT $1, $2, unnest($3::text[]) ON CONFLICT DO NOTHING RETURNING conquista",
+        guild_id, user_id, ids,
+    )
+    return [r["conquista"] for r in rows]
+
+
+async def conquistas_de(guild_id: int, user_id: int) -> set:
+    rows = await _fetch(
+        "SELECT conquista FROM conquistas WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+    )
+    return {r["conquista"] for r in rows}
+
+
 # ---------- Reset ----------
 async def contagem_servidor(guild_id: int):
     """Retorna (quantidade de waifus, quantidade de jogadores) do servidor."""
@@ -892,6 +979,8 @@ async def resetar_servidor(guild_id: int):
         async with pool.acquire() as con:
             async with con.transaction():
                 await con.execute("DELETE FROM apostas WHERE guild_id = $1", guild_id)
+                await con.execute("DELETE FROM estatisticas WHERE guild_id = $1", guild_id)
+                await con.execute("DELETE FROM conquistas WHERE guild_id = $1", guild_id)
                 w = await con.execute("DELETE FROM waifus WHERE guild_id = $1", guild_id)
                 j = await con.execute("DELETE FROM jogadores WHERE guild_id = $1", guild_id)
                 return int(w.split()[-1]), int(j.split()[-1])

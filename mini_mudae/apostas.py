@@ -7,7 +7,7 @@ import uuid
 import discord
 from discord.ext import commands
 
-from . import banco
+from . import banco, conquistas
 
 TEMPO_CORRIDA = 60   # segundos pra apostar na corrida
 TEMPO_ROLETA = 30    # segundos pra apostar na roleta
@@ -59,6 +59,16 @@ def resumo_apostas(resultado: list, emoji: str) -> str:
     ]
     texto = "\n".join(linhas[:30])
     return texto + (f"\n... e mais {len(linhas) - 30}" if len(linhas) > 30 else "")
+
+
+async def registrar_conquistas(ctx, resultado: list, vitoria: str | None):
+    """Conta vitórias e derrotas da rodada. `vitoria` é o contador que o acerto soma."""
+    for user_id, _, _, ganho in resultado:
+        if not ganho:
+            await banco.somar_stat(ctx.guild.id, user_id, "derrotas_aposta")
+        elif vitoria:
+            await banco.somar_stat(ctx.guild.id, user_id, vitoria)
+        await conquistas.verificar(ctx, ctx.guild.id, user_id)
 
 
 class ValorModal(discord.ui.Modal):
@@ -201,6 +211,7 @@ class Apostas(commands.Cog):
             await ctx.send(
                 f"🏆 **{CAVALOS[vencedor]}** venceu!\n{resumo_apostas(resultado, banco.emoji_moeda(ctx.guild.id))}"
             )
+            await registrar_conquistas(ctx, resultado, "corridas")
 
         await self._rodada(ctx, mesa, jogar)
 
@@ -233,6 +244,7 @@ class Apostas(commands.Cog):
             await ctx.send(
                 f"{CORES[cor]['emoji']} Deu **{cor}**!\n{resumo_apostas(resultado, banco.emoji_moeda(ctx.guild.id))}"
             )
+            await registrar_conquistas(ctx, resultado, "verdes" if cor == "verde" else None)
 
         await self._rodada(ctx, mesa, jogar)
 

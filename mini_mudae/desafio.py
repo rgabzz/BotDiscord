@@ -10,7 +10,7 @@ import discord
 from discord.ext import commands
 from PIL import Image, ImageFilter
 
-from . import banco
+from . import banco, conquistas
 
 TOP_PADRAO = 200      # sorteia entre as 200 mais famosas (senão fica impossível adivinhar)
 PREMIO_MAX = 1_000_000
@@ -115,6 +115,8 @@ class Desafio(commands.Cog):
                 return
             await banco.somar_ouro(ctx.guild.id, vencedora.author.id, premio)
             await ctx.send(f"🎉 {vencedora.author.mention} acertou e ganhou {emoji} **{premio}**!", embed=embed)
+            await banco.somar_stat(ctx.guild.id, vencedora.author.id, "desafios")
+            await conquistas.verificar(ctx, ctx.guild.id, vencedora.author.id)
         finally:
             self.canais_ocupados.discard(ctx.channel.id)
 

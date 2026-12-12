@@ -3,7 +3,7 @@ import time
 import discord
 from discord.ext import commands
 
-from . import banco
+from . import banco, conquistas
 
 # O catálogo (todas as personagens femininas do AniList) é importado pro banco
 # uma vez com `python importar_anilist.py`. Aqui o bot só sorteia do banco.
@@ -140,6 +140,7 @@ class ClaimView(discord.ui.View):
         button.disabled = True
         await interaction.response.edit_message(embed=embed, view=self)
         self.stop()
+        await conquistas.verificar(interaction.channel, interaction.guild_id, interaction.user.id)
 
     async def on_timeout(self):
         for item in self.children:
