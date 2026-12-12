@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 import discord
@@ -23,20 +24,22 @@ class Tempo(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="tu", aliases=["tempo"])
+    @commands.command(name="tu", aliases=["ru", "mu", "tempo"])
     @commands.guild_only()
     async def tu(self, ctx: commands.Context, membro: discord.Member = None):
         """Mostra quando você pode dar claim de novo e quantos rolls ainda tem. Uso: tu [@membro]"""
         membro = membro or ctx.author
         agora = int(time.time())
 
-        liberado_em = await banco.proximo_claim(ctx.guild.id, membro.id)
+        liberado_em, (restantes, reseta_em) = await asyncio.gather(
+            banco.proximo_claim(ctx.guild.id, membro.id),
+            banco.rolls_info(ctx.guild.id, membro.id),
+        )
         if liberado_em <= agora:
             claim = "✅ **Disponível agora!**"
         else:
             claim = f"⏳ Daqui a **{formatar_duracao(liberado_em - agora)}** (às <t:{liberado_em}:t>)"
 
-        restantes, reseta_em = await banco.rolls_info(ctx.guild.id, membro.id)
         if reseta_em > agora:
             rolls = (
                 f"🎲 **{restantes}/{banco.MAX_ROLLS}** restantes — "

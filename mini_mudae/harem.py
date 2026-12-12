@@ -1,3 +1,5 @@
+import asyncio
+
 import discord
 from discord.ext import commands
 
@@ -73,13 +75,15 @@ class Harem(commands.Cog):
         """Mostra o harem (coleção). Uso: harem [@membro]
         Personalize o seu com: harem nome | cor | descricao | foto | limpar"""
         membro = membro or ctx.author
-        linhas = await banco.lista_colecao(ctx.guild.id, membro.id)
+        linhas, perfil = await asyncio.gather(
+            banco.lista_colecao(ctx.guild.id, membro.id),
+            banco.perfil_harem(ctx.guild.id, membro.id),
+        )
 
         if not linhas:
             await ctx.send(f"{membro.display_name} ainda não tem nenhuma waifu.")
             return
 
-        perfil = await banco.perfil_harem(ctx.guild.id, membro.id)
         emoji = banco.emoji_moeda(ctx.guild.id)
         await enviar_paginado(ctx, paginas_da_colecao(membro, linhas, perfil, emoji))
 

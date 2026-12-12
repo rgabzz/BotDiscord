@@ -28,6 +28,7 @@ EXTENSOES = [
     "mini_mudae.economia",
     "mini_mudae.reset",
     "mini_mudae.tempo",
+    "mini_mudae.wishlist",
 ]
 
 intents = discord.Intents.default()

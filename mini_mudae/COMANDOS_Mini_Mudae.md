@@ -4,8 +4,8 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 
 | Comando | Apelidos | O que faz |
 |---|---|---|
-| `$w` | `$waifu`, `$roll` | Sorteia uma waifu com raridade, nota, valor e botão 💖 Claim. Limite de 10 rolls por hora. |
-| `$tu [@membro]` | `$tempo` | Mostra em quanto tempo você pode dar claim de novo e quantos rolls ainda tem. |
+| `$w` | `$wa`, `$waifu`, `$roll` | Sorteia uma waifu com raridade, nota, valor e botão 💖 Claim. Limite de 10 rolls por hora. Nos primeiros 10 s só quem deu o roll pode pegar. |
+| `$tu [@membro]` | `$ru`, `$mu`, `$tempo` | Mostra em quanto tempo você pode dar claim de novo e quantos rolls ainda tem. |
 | `$harem [@membro]` | `$colecao`, `$mm` | Mostra o harem (sua coleção ou a de outro membro), com o valor total. **Paginado com botões ◀ ▶** (10 por página; só quem pediu vira a página). |
 | `$harem nome <texto>` | | Dá um nome ao seu harem (até 50 caracteres). |
 | `$harem cor <#hex>` | | Cor do embed do seu harem. Ex.: `$harem cor #ff66aa`. |
@@ -13,15 +13,19 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$harem foto <waifu>` | `favorita` | Escolhe uma waifu sua como foto do perfil do harem. |
 | `$harem limpar` | | Volta nome, descrição, cor e foto ao padrão. |
 | `$ver <nome>` | `$ficha` | Ficha de uma waifu **sua**: imagem grande, raridade, nota, valor, ranking e favoritos. |
-| `$buscar <nome>` | `$busca`, `$procurar` | Procura uma personagem no catálogo e mostra rank, nota, valor e o dono no servidor (ou **livre**). Dá pra filtrar pela obra: `$buscar Rem \| Re:Zero`. |
-| `$serie <obra>` | `$obra` | Lista as personagens de uma obra (paginado), cada uma com rank, nota, valor e dono/livre. |
-| `$saldo` | `$ouro`, `$esmeraldas`, `$perfil` | Mostra seu ouro, sua coleção e quando pode pegar outra waifu. |
-| `$daily` | `$diario` | Pega **100 de ouro** por dia (1 vez a cada 24 horas). |
-| `$dar @membro <waifu>` | `$presentear`, `$gift` | Dá uma waifu sua de presente. Aparece um cartão com botões **Confirmar / Cancelar** (só você confirma, 60 s). |
+| `$buscar <nome>` | `$im`, `$busca`, `$procurar` | Procura uma personagem no catálogo e mostra rank, nota, valor e o dono no servidor (ou **livre**). Dá pra filtrar pela obra: `$buscar Rem \| Re:Zero`. |
+| `$serie <obra>` | `$ima`, `$obra` | Lista as personagens de uma obra (paginado), cada uma com rank, nota, valor e dono/livre. |
+| `$saldo` | `$k`, `$kakera`, `$ouro`, `$esmeraldas`, `$perfil` | Mostra seu ouro, sua coleção e quando pode pegar outra waifu. |
+| `$daily` | `$dk`, `$diario` | Pega **100 de ouro** por dia (1 vez a cada 24 horas). |
+| `$dar @membro <waifu>` | `$give`, `$presentear`, `$gift` | Dá uma waifu sua de presente. Aparece um cartão com botões **Confirmar / Cancelar** (só você confirma, 60 s). |
 | `$dar @membro ouro <quantia>` | | Dá ouro de presente, também com confirmação. |
 | `$trocar @membro <sua waifu> \| <waifu dele(a)>` | `$troca`, `$trade` | Propõe uma troca. A outra pessoa tem 60 s pra **Aceitar / Recusar** (você também pode cancelar). A troca só vale se as duas waifus ainda forem dos donos no momento do aceite. |
 | `$top [valor \| quantidade]` | `$ranking` | Ranking do servidor por valor total (padrão) ou por quantidade de waifus. Paginado; o rodapé mostra a sua posição. |
-| `$vender <nome>` | `$sell` | Vende uma waifu sua pelo valor dela. Ela volta pro sorteio. |
+| `$caras` | `$top100`, `$maiscaras` | As 100 personagens mais valiosas do banco, com o dono de cada uma (paginado). |
+| `$wish <nome> [\| obra]` | `$desejar` | Põe uma personagem na sua wishlist (até 20). Quando alguém der roll nela, o bot te marca. |
+| `$unwish <nome> [\| obra]` | `$wr`, `$wishremove` | Tira uma personagem da sua wishlist. |
+| `$wishlist [@membro]` | `$wl`, `$desejos` | Mostra a wishlist e quem é dono de cada personagem. |
+| `$vender <nome>` | `$divorce`, `$sell` | Vende uma waifu sua pelo valor dela. Ela volta pro sorteio. |
 | `$emoji [<emoji> \| padrao]` | `$emojiouro` | Mostra o emoji do ouro do servidor. Com a permissão *Gerenciar Servidor*, troca por outro (ex.: o emoji personalizado do ouro de leprechaun) ou volta ao padrão. |
 | `$resetar` | `$reset` | **Só administradores.** Apaga waifus, ouro, rolls, tempos de espera e o perfil do harem de todos do servidor (pede confirmação). |
 
@@ -46,6 +50,8 @@ O catálogo tem **todas as personagens femininas do AniList** (importadas com `i
 - Limite de **10 rolls por hora** por jogador: a contagem começa no primeiro roll e reseta 1 hora depois.
 - Limite de **1 claim por hora** por jogador.
 - O botão Claim some depois de 60 segundos.
+- **Proteção de claim:** nos primeiros 10 s só quem deu o roll pode pegar (constante `PROTECAO_CLAIM` no `waifus.py`; 0 desliga).
+- A wishlist não muda a chance do sorteio, só avisa. O `$resetar` não apaga wishlists.
 
 ## Arquivos da pasta
 - `banco.py`: banco de dados PostgreSQL/Neon (não tem comandos).
@@ -58,4 +64,5 @@ O catálogo tem **todas as personagens femininas do AniList** (importadas com `i
 - `trocas.py`: `$dar` e `$trocar` (com botões de confirmação).
 - `ranking.py`: `$top`.
 - `tempo.py`: `$tu`.
+- `wishlist.py`: `$wish`, `$unwish` e `$wishlist`.
 - `reset.py`: `$resetar`.

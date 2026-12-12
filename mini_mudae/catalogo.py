@@ -7,6 +7,7 @@ from .util import separar_nome_serie
 from .waifus import calcular_nota_valor, cortar, raridade_por_rank
 
 POR_PAGINA = 10
+TOP_CARAS = 100
 
 
 def nome_do_dono(guild: discord.Guild, owner_id) -> str:
@@ -46,7 +47,7 @@ class Catalogo(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="buscar", aliases=["busca", "procurar"])
+    @commands.command(name="buscar", aliases=["im", "busca", "procurar"])
     @commands.guild_only()
     async def buscar(self, ctx: commands.Context, *, texto: str):
         """Procura uma personagem no catálogo e mostra rank, nota, valor e dono.
@@ -56,8 +57,7 @@ class Catalogo(commands.Cog):
             await ctx.send(f"Escreva o nome da personagem. Ex.: `{ctx.clean_prefix}buscar Rem`")
             return
 
-        async with ctx.typing():
-            achadas, mais = await banco.buscar_catalogo(ctx.guild.id, nome, serie)
+        achadas, mais = await banco.buscar_catalogo(ctx.guild.id, nome, serie)
 
         if not achadas:
             await ctx.send(f"Não achei nenhuma personagem parecida com **{discord.utils.escape_markdown(nome)}** 🔍")
@@ -110,13 +110,12 @@ class Catalogo(commands.Cog):
             )
         await ctx.send(embed=embed)
 
-    @commands.command(name="serie", aliases=["obra"])
+    @commands.command(name="serie", aliases=["ima", "obra"])
     @commands.guild_only()
     async def serie(self, ctx: commands.Context, *, obra: str):
         """Lista as personagens de uma obra, com rank, nota, valor e dono. Uso: serie <obra>"""
         obra = obra.strip()
-        async with ctx.typing():
-            obras, mais = await banco.buscar_series(obra)
+        obras, mais = await banco.buscar_series(obra)
 
         if not obras:
             await ctx.send(f"Não achei nenhuma obra parecida com **{discord.utils.escape_markdown(obra)}** 🔍")
@@ -148,6 +147,30 @@ class Catalogo(commands.Cog):
             embed = discord.Embed(title=cortar(escolhida, 250), description=resumo + texto, color=discord.Color.blurple())
             if personagens and personagens[0]["image"]:
                 embed.set_thumbnail(url=personagens[0]["image"])
+            embed.set_footer(text=f"Página {pagina}/{total_paginas}")
+            return embed
+
+        await enviar_paginado(ctx, montar_paginas(itens, POR_PAGINA, criar_embed))
+
+
+    @commands.command(name="caras", aliases=["top100", "maiscaras"])
+    @commands.guild_only()
+    async def caras(self, ctx: commands.Context):
+        """Mostra as 100 personagens mais valiosas do banco e quem é dono de cada uma."""
+        personagens = await banco.mais_caras(ctx.guild.id, TOP_CARAS)
+        if not personagens:
+            await ctx.send("O catálogo ainda não tem ranking 🛠️")
+            return
+
+        emoji = banco.emoji_moeda(ctx.guild.id)
+        itens = [linha_resumo(p, ctx.guild, emoji) for p in personagens]
+
+        def criar_embed(texto: str, pagina: int, total_paginas: int) -> discord.Embed:
+            embed = discord.Embed(
+                title=f"💎 Top {len(personagens)} waifus mais caras",
+                description=texto,
+                color=discord.Color.gold(),
+            )
             embed.set_footer(text=f"Página {pagina}/{total_paginas}")
             return embed
 

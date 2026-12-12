@@ -85,6 +85,15 @@ CREATE TABLE IF NOT EXISTS config_servidor (
     emoji    TEXT   NOT NULL
 );
 
+-- Wishlist ($wish): o bot avisa quem deseja a personagem quando ela sai num roll
+CREATE TABLE IF NOT EXISTS wishlist (
+    guild_id     BIGINT  NOT NULL,
+    user_id      BIGINT  NOT NULL,
+    character_id INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, user_id, character_id)
+);
+CREATE INDEX IF NOT EXISTS wishlist_personagem_idx ON wishlist (guild_id, character_id);
+
 CREATE TABLE IF NOT EXISTS meta (
     chave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
@@ -125,13 +134,23 @@ def preparar_dsn(url: str) -> tuple[str, dict]:
     return dsn, extras
 
 
+class _Conexao(asyncpg.Connection):
+    """O asyncpg faz uma ida extra ao banco toda vez que devolve a conexão ao pool, pra
+    limpar estado de sessão (LISTEN, SET, locks...). O bot não usa nada disso, então
+    pulamos essa limpeza: cada consulta fica com uma viagem a menos até o Neon."""
+
+    def get_reset_query(self):
+        return ""
+
+
 async def criar_pool(url: str, **kwargs) -> asyncpg.Pool:
     dsn, extras = preparar_dsn(url)
     return await asyncpg.create_pool(
         dsn,
         min_size=1,
         max_size=5,
-        max_inactive_connection_lifetime=120,  # menor que os 5 min de ociosidade do Neon
+        max_inactive_connection_lifetime=280,  # menor que os 5 min de ociosidade do Neon
+        connection_class=_Conexao,
         command_timeout=30,
         **extras,
         **kwargs,
@@ -193,60 +212,121 @@ async def total_ranqueado() -> int:
     return await _fetchval("SELECT COALESCE(MAX(rank), 0) FROM personagens") or 0
 
 
-async def personagem_por_rank(rank: int):
+async def sortear_personagem(guild_id: int):
+    """Sorteia uma personagem (todas com a mesma chance) já com o dono no servidor
+    (`owner_id`) e quem a tem na wishlist (`desejada_por`). Tudo numa consulta só.
+    O rank é denso (1..N), então basta sortear um número e buscar pelo índice."""
     row = await _fetchrow(
-        "SELECT id, name, series, image, favoritos, rank FROM personagens "
-        "WHERE rank >= $1 ORDER BY rank LIMIT 1",
-        rank,
+        """
+        SELECT p.id, p.name, p.series, p.image, p.favoritos, p.rank, w.owner_id,
+               ARRAY(SELECT l.user_id FROM wishlist l
+                     WHERE l.guild_id = $1 AND l.character_id = p.id) AS desejada_por
+        FROM personagens p
+        LEFT JOIN waifus w ON w.guild_id = $1 AND w.character_id = p.id
+        WHERE p.rank >= (SELECT 1 + floor(random() * MAX(rank))::int FROM personagens)
+        ORDER BY p.rank
+        LIMIT 1
+        """,
+        guild_id,
     )
     return dict(row) if row else None
 
 
-async def sortear_personagem(rank_ini: int, rank_fim: int):
-    """Sorteia uma personagem com rank entre rank_ini e rank_fim (inclusive).
-    O rank é denso (1..N), então basta sortear um número e buscar pelo índice."""
-    total = await total_ranqueado()
-    if total == 0:
-        return None
-    rank_fim = min(rank_fim, total)
-    if rank_ini > rank_fim:
-        rank_ini = max(1, rank_fim - 49)  # catálogo menor que a faixa: usa o fim da lista
-    return await personagem_por_rank(random.randint(rank_ini, rank_fim))
-
-
-# ---------- Waifus ----------
-async def dono_da_waifu(guild_id: int, character_id: int):
-    return await _fetchval(
-        "SELECT owner_id FROM waifus WHERE guild_id = $1 AND character_id = $2",
-        guild_id, character_id,
+async def mais_caras(guild_id: int, limite: int = 100):
+    """As personagens mais valiosas do catálogo (o valor segue o ranking), com o dono."""
+    rows = await _fetch(
+        f"""
+        SELECT {_COLS_PERSONAGEM} FROM personagens p {_JOIN_DONO}
+        WHERE p.rank IS NOT NULL
+        ORDER BY p.rank
+        LIMIT $2
+        """,
+        guild_id, limite,
     )
+    return [dict(r) for r in rows]
 
 
-async def registrar_claim(guild_id: int, user_id: int, w: dict) -> bool:
-    """Salva a waifu no jogador e inicia o tempo de espera.
-    Retorna False se a waifu já tiver dono."""
+# ---------- Wishlist ----------
+async def adicionar_wish(guild_id: int, user_id: int, character_id: int, maximo: int) -> str:
+    """Retorna 'ok', 'ja_tem' ou 'cheia'."""
     async def op(pool):
         async with pool.acquire() as con:
             async with con.transaction():
-                inseriu = await con.fetchval(
-                    """
-                    INSERT INTO waifus (guild_id, character_id, name, series, image, owner_id, nota, valor)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                    ON CONFLICT (guild_id, character_id) DO NOTHING
-                    RETURNING 1
-                    """,
-                    guild_id, w["id"], w["name"], w["series"], w["image"], user_id, w["nota"], w["valor"],
+                # trava por jogador, pra dois $wish simultâneos não furarem o limite
+                await con.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"wish:{guild_id}:{user_id}")
+                row = await con.fetchrow(
+                    "SELECT COUNT(*) AS qtd, COALESCE(bool_or(character_id = $3), false) AS tem "
+                    "FROM wishlist WHERE guild_id = $1 AND user_id = $2",
+                    guild_id, user_id, character_id,
                 )
-                if not inseriu:
-                    return False
+                if row["tem"]:
+                    return "ja_tem"
+                if row["qtd"] >= maximo:
+                    return "cheia"
                 await con.execute(
-                    """
-                    INSERT INTO jogadores (guild_id, user_id, ultimo_claim) VALUES ($1, $2, $3)
-                    ON CONFLICT (guild_id, user_id) DO UPDATE SET ultimo_claim = excluded.ultimo_claim
-                    """,
-                    guild_id, user_id, int(time.time()),
+                    "INSERT INTO wishlist (guild_id, user_id, character_id) VALUES ($1, $2, $3)",
+                    guild_id, user_id, character_id,
                 )
-                return True
+                return "ok"
+    return await _com_retry(op)
+
+
+async def lista_wish(guild_id: int, user_id: int):
+    """Wishlist do jogador, da mais à menos popular, com o dono de cada uma no servidor."""
+    rows = await _fetch(
+        f"""
+        SELECT {_COLS_PERSONAGEM} FROM wishlist l
+        JOIN personagens p ON p.id = l.character_id
+        {_JOIN_DONO}
+        WHERE l.guild_id = $1 AND l.user_id = $2
+        ORDER BY p.rank NULLS LAST, p.name
+        """,
+        guild_id, user_id,
+    )
+    return [dict(r) for r in rows]
+
+
+async def remover_wish(guild_id: int, user_id: int, character_id: int):
+    await _fetch(
+        "DELETE FROM wishlist WHERE guild_id = $1 AND user_id = $2 AND character_id = $3",
+        guild_id, user_id, character_id,
+    )
+
+
+# ---------- Waifus ----------
+async def registrar_claim(guild_id: int, user_id: int, w: dict) -> str:
+    """Salva a waifu no jogador e inicia o tempo de espera, tudo junto.
+    Retorna 'ok', 'espera' (ainda no tempo de espera) ou 'tem_dono'."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            try:
+                async with con.transaction():
+                    # só atualiza se o tempo de espera já passou (e trava a linha do jogador)
+                    liberado = await con.fetchval(
+                        """
+                        INSERT INTO jogadores (guild_id, user_id, ultimo_claim) VALUES ($1, $2, $3)
+                        ON CONFLICT (guild_id, user_id) DO UPDATE SET ultimo_claim = excluded.ultimo_claim
+                            WHERE jogadores.ultimo_claim + $4 <= excluded.ultimo_claim
+                        RETURNING 1
+                        """,
+                        guild_id, user_id, int(time.time()), COOLDOWN_CLAIM,
+                    )
+                    if not liberado:
+                        return "espera"
+                    inseriu = await con.fetchval(
+                        """
+                        INSERT INTO waifus (guild_id, character_id, name, series, image, owner_id, nota, valor)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                        ON CONFLICT (guild_id, character_id) DO NOTHING
+                        RETURNING 1
+                        """,
+                        guild_id, w["id"], w["name"], w["series"], w["image"], user_id, w["nota"], w["valor"],
+                    )
+                    if not inseriu:
+                        raise _Abortar  # desfaz o tempo de espera
+                    return "ok"
+            except _Abortar:
+                return "tem_dono"
     return await _com_retry(op)
 
 
@@ -336,37 +416,26 @@ async def rolls_info(guild_id: int, user_id: int):
 
 
 async def usar_roll(guild_id: int, user_id: int):
-    """Gasta 1 roll. Retorna (conseguiu, rolls restantes, timestamp em que a janela reseta)."""
-    async def op(pool):
-        async with pool.acquire() as con:
-            async with con.transaction():
-                # trava a linha do jogador pra dois $w simultâneos não furarem o limite
-                await con.execute(
-                    "INSERT INTO jogadores (guild_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                    guild_id, user_id,
-                )
-                row = await con.fetchrow(
-                    "SELECT rolls_usados, rolls_inicio FROM jogadores "
-                    "WHERE guild_id = $1 AND user_id = $2 FOR UPDATE",
-                    guild_id, user_id,
-                )
-                agora = int(time.time())
-                if agora - row["rolls_inicio"] >= JANELA_ROLLS:
-                    usados, inicio = 0, agora  # começa uma janela nova
-                else:
-                    usados, inicio = row["rolls_usados"], row["rolls_inicio"]
-
-                if usados >= MAX_ROLLS:
-                    return False, 0, inicio + JANELA_ROLLS
-
-                usados += 1
-                await con.execute(
-                    "UPDATE jogadores SET rolls_usados = $3, rolls_inicio = $4 "
-                    "WHERE guild_id = $1 AND user_id = $2",
-                    guild_id, user_id, usados, inicio,
-                )
-                return True, MAX_ROLLS - usados, inicio + JANELA_ROLLS
-    return await _com_retry(op)
+    """Gasta 1 roll. Retorna (conseguiu, rolls restantes, timestamp em que a janela reseta).
+    É um comando SQL só: rápido, e dois $w simultâneos não furam o limite."""
+    agora = int(time.time())
+    row = await _fetchrow(
+        """
+        INSERT INTO jogadores (guild_id, user_id, rolls_usados, rolls_inicio) VALUES ($1, $2, 1, $3)
+        ON CONFLICT (guild_id, user_id) DO UPDATE SET
+            rolls_usados = CASE WHEN excluded.rolls_inicio - jogadores.rolls_inicio >= $4
+                                THEN 1 ELSE jogadores.rolls_usados + 1 END,
+            rolls_inicio = CASE WHEN excluded.rolls_inicio - jogadores.rolls_inicio >= $4
+                                THEN excluded.rolls_inicio ELSE jogadores.rolls_inicio END
+            WHERE excluded.rolls_inicio - jogadores.rolls_inicio >= $4 OR jogadores.rolls_usados < $5
+        RETURNING rolls_usados, rolls_inicio
+        """,
+        guild_id, user_id, agora, JANELA_ROLLS, MAX_ROLLS,
+    )
+    if row:
+        return True, MAX_ROLLS - row["rolls_usados"], row["rolls_inicio"] + JANELA_ROLLS
+    _, reseta_em = await rolls_info(guild_id, user_id)
+    return False, 0, reseta_em
 
 
 # ---------- Ouro (a coluna do banco continua se chamando "esmeraldas") ----------

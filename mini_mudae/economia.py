@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 import discord
@@ -13,14 +14,16 @@ class Economia(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="saldo", aliases=["ouro", "esmeraldas", "perfil"])
+    @commands.command(name="saldo", aliases=["k", "kakera", "ouro", "esmeraldas", "perfil"])
     @commands.guild_only()
     async def saldo(self, ctx: commands.Context):
         """Mostra seu ouro, sua coleção e quando pode pegar outra waifu."""
-        ouro = await banco.saldo(ctx.guild.id, ctx.author.id)
+        ouro, (qtd, total), liberado_em = await asyncio.gather(
+            banco.saldo(ctx.guild.id, ctx.author.id),
+            banco.resumo(ctx.guild.id, ctx.author.id),
+            banco.proximo_claim(ctx.guild.id, ctx.author.id),
+        )
         emoji = banco.emoji_moeda(ctx.guild.id)
-        qtd, total = await banco.resumo(ctx.guild.id, ctx.author.id)
-        liberado_em = await banco.proximo_claim(ctx.guild.id, ctx.author.id)
 
         if liberado_em <= int(time.time()):
             status = "✅ Disponível agora"
@@ -33,7 +36,7 @@ class Economia(commands.Cog):
         embed.add_field(name="Próximo claim", value=status, inline=False)
         await ctx.send(embed=embed)
 
-    @commands.command(name="vender", aliases=["sell"])
+    @commands.command(name="vender", aliases=["divorce", "sell"])
     @commands.guild_only()
     async def vender(self, ctx: commands.Context, *, nome: str):
         """Vende uma waifu sua pelo valor dela. Uso: vender <nome>"""
@@ -62,7 +65,7 @@ class Economia(commands.Cog):
             f"Saldo: **{novo_saldo}**."
         )
 
-    @commands.command(name="daily", aliases=["diario"])
+    @commands.command(name="daily", aliases=["dk", "diario"])
     @commands.guild_only()
     async def daily(self, ctx: commands.Context):
         """Pega o seu ouro diário (1 vez a cada 24 horas)."""

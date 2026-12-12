@@ -9,6 +9,8 @@ from . import banco
 # uma vez com `python importar_anilist.py`. Aqui o bot só sorteia do banco.
 # O "rank" é a posição por favoritos no AniList (1 = a mais favoritada).
 NOTA_RANK_MAX = 2000  # a partir dessa posição a nota fica no mínimo (1.0)
+PROTECAO_CLAIM = 10   # segundos em que só quem deu o roll pode pegar (0 desliga)
+MAX_AVISOS = 50       # máximo de pessoas marcadas pela wishlist num roll (limite de texto do Discord)
 
 # Estilo Mudae: o sorteio é UNIFORME. Toda personagem do catálogo tem a mesma chance
 # de sair, não importa o ranking. A raridade abaixo é só visual (cor e emoji do
@@ -46,9 +48,9 @@ def cortar(texto: str, limite: int) -> str:
 
 
 # ---------- Sorteio (a partir do banco) ----------
-async def buscar_waifu():
+async def buscar_waifu(guild_id: int):
     """Sorteia uma personagem qualquer do catálogo, todas com a mesma chance. Retorna um dict ou None."""
-    p = await banco.sortear_personagem(1, 10**9)  # o banco limita ao tamanho do catálogo
+    p = await banco.sortear_personagem(guild_id)
     if p is None:
         return None
     raridade = raridade_por_rank(p["rank"])
@@ -62,6 +64,8 @@ async def buscar_waifu():
         "nota": nota,
         "valor": valor,
         "raridade": raridade,
+        "owner_id": p["owner_id"],
+        "desejada_por": p["desejada_por"],
     }
 
 
@@ -79,25 +83,54 @@ def montar_embed(w: dict, emoji: str) -> discord.Embed:
     return embed
 
 
+def aviso_wishlist(w: dict) -> str | None:
+    """Texto que marca quem tem a personagem na wishlist (menos quem já é dono dela)."""
+    ids = [u for u in w["desejada_por"] if u != w["owner_id"]]
+    if not ids:
+        return None
+    mencoes = " ".join(f"<@{u}>" for u in ids[:MAX_AVISOS])
+    situacao = " (já tem dono)" if w["owner_id"] else ""
+    nome = discord.utils.escape_mentions(discord.utils.escape_markdown(w["name"]))
+    return f"💫 {mencoes}: **{nome}**, da sua wishlist, apareceu{situacao}!"
+
+
+# Só marca usuários: nunca @everyone nem cargos
+SO_USUARIOS = discord.AllowedMentions(everyone=False, roles=False, users=True)
+
+
 # ---------- Botão de claim ----------
 class ClaimView(discord.ui.View):
-    def __init__(self, waifu: dict):
+    def __init__(self, waifu: dict, autor_id: int):
         super().__init__(timeout=60)
         self.waifu = waifu
+        self.autor_id = autor_id
         self.message = None
+        self.iniciar_protecao()
+
+    def iniciar_protecao(self):
+        self.liberado_para_todos = time.monotonic() + PROTECAO_CLAIM
 
     @discord.ui.button(label="Claim", emoji="💖", style=discord.ButtonStyle.primary)
     async def claim(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Limite de 1 waifu por hora
-        liberado_em = await banco.proximo_claim(interaction.guild_id, interaction.user.id)
-        if liberado_em > int(time.time()):
+        # Nos primeiros segundos, só quem deu o roll
+        falta = self.liberado_para_todos - time.monotonic()
+        if falta > 0 and interaction.user.id != self.autor_id:
+            await interaction.response.send_message(
+                f"🛡️ Só quem deu o roll pode pegar agora. Liberada pra todos em {int(falta) + 1} s.",
+                ephemeral=True,
+            )
+            return
+
+        # Limite de 1 waifu por hora (conferido junto com a gravação)
+        resultado = await banco.registrar_claim(interaction.guild_id, interaction.user.id, self.waifu)
+        if resultado == "espera":
+            liberado_em = await banco.proximo_claim(interaction.guild_id, interaction.user.id)
             await interaction.response.send_message(
                 f"⏳ Você já pegou uma waifu há pouco! Poderá pegar outra <t:{liberado_em}:R>.",
                 ephemeral=True,
             )
             return
-
-        if not await banco.registrar_claim(interaction.guild_id, interaction.user.id, self.waifu):
+        if resultado == "tem_dono":
             await interaction.response.send_message("Essa waifu já tem dono 😢", ephemeral=True)
             return
 
@@ -125,20 +158,11 @@ class Waifus(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="w", aliases=["waifu", "roll"])
+    @commands.command(name="w", aliases=["wa", "waifu", "roll"])
     @commands.guild_only()
     async def rolar(self, ctx: commands.Context):
         """Sorteia uma waifu (limite de 10 rolls por hora)."""
-        # Confere o limite antes de buscar na API
-        restantes, reseta_em = await banco.rolls_info(ctx.guild.id, ctx.author.id)
-        if restantes <= 0:
-            await ctx.send(
-                f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
-            )
-            return
-
-        async with ctx.typing():
-            waifu = await buscar_waifu()
+        waifu = await buscar_waifu(ctx.guild.id)
 
         if waifu is None:
             if await banco.total_ranqueado() == 0:
@@ -161,19 +185,24 @@ class Waifus(commands.Cog):
 
         embed = montar_embed(waifu, banco.emoji_moeda(ctx.guild.id))
         info_rolls = f"Rolls restantes: {restantes}/{banco.MAX_ROLLS}"
+        aviso = aviso_wishlist(waifu)
 
-        dono_id = await banco.dono_da_waifu(ctx.guild.id, waifu["id"])
+        dono_id = waifu["owner_id"]
         if dono_id:
             membro = ctx.guild.get_member(dono_id)
             nome = membro.display_name if membro else "alguém"
             embed.color = discord.Color.gold()
             embed.set_footer(text=f"💖 Já pertence a {nome} • {info_rolls}")
-            await ctx.send(embed=embed)
+            await ctx.send(content=aviso, embed=embed, allowed_mentions=SO_USUARIOS)
             return
 
-        embed.set_footer(text=f"{info_rolls} • 1 claim por hora")
-        view = ClaimView(waifu)
-        view.message = await ctx.send(embed=embed, view=view)
+        rodape = f"{info_rolls} • 1 claim por hora"
+        if PROTECAO_CLAIM:
+            rodape += f"\n🛡️ Só {ctx.author.display_name} pode pegar nos primeiros {PROTECAO_CLAIM} s"
+        embed.set_footer(text=rodape)
+        view = ClaimView(waifu, ctx.author.id)
+        view.message = await ctx.send(content=aviso, embed=embed, view=view, allowed_mentions=SO_USUARIOS)
+        view.iniciar_protecao()  # conta a partir do momento em que a mensagem apareceu
 
 
 async def setup(bot: commands.Bot):

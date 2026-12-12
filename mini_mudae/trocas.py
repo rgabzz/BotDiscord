@@ -106,7 +106,7 @@ class Trocas(commands.Cog):
         self.bot = bot
 
     # ---------- $dar ----------
-    @commands.command(name="dar", aliases=["presentear", "gift"])
+    @commands.command(name="dar", aliases=["give", "presentear", "gift"])
     @commands.guild_only()
     async def dar(self, ctx: commands.Context, membro: discord.Member, *, o_que: str):
         """Dá uma waifu ou ouro de presente. Uso: dar @membro <waifu>  ou  dar @membro ouro <quantia>"""
