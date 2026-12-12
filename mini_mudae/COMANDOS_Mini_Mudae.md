@@ -69,6 +69,8 @@ A vitrine é a mesma pra todo mundo do servidor e quem comprar primeiro leva. El
 
 O preço é sempre maior que o valor da waifu. Como o `$vender` paga o valor cheio, comprar e revender dá prejuízo. Só entram na vitrine waifus sem dono; se alguém pegar uma no `$w` antes, ela aparece como indisponível. O `$resetar` também limpa a vitrine.
 
+As fotos vão anexadas na mensagem (o bot precisa da permissão *Anexar Arquivos*; sem ela, usa os links). Se o link salvo de uma foto morreu, o bot busca o atual no AniList e atualiza o banco.
+
 Os ajustes ficam no topo do `loja.py` (`ITENS_VITRINE`, `DURACAO_VITRINE`, `LIMITE_COMPRAS`, `PRECO_MINIMO`, `CHANCES` e `MULTIPLICADORES`).
 
 ## Regras do jogo
@@ -91,6 +93,7 @@ Os ajustes ficam no topo do `loja.py` (`ITENS_VITRINE`, `DURACAO_VITRINE`, `LIMI
 - `trocas.py`: `$dar` e `$trocar` (com botões de confirmação).
 - `ranking.py`: `$top`.
 - `loja.py`: `$loja` e `$comprar`.
+- `fotos.py`: baixa as fotos da loja.
 - `tempo.py`: `$tu` e `$rolls`.
 - `apostas.py`: `$corrida` e `$roleta`. Cada um pode apostar até **100 de ouro por hora**, somando os dois jogos (`LIMITE_APOSTAS` no `banco.py`).
 - `desafio.py`: `$desafio`.

@@ -1175,6 +1175,12 @@ async def comprar_da_loja(guild_id: int, user_id: int, janela: int, posicao: int
     return await _com_retry(op)
 
 
+async def atualizar_imagem(character_id: int, url: str):
+    """Troca o link da foto no catálogo e nas waifus que já têm dono."""
+    await _fetch("UPDATE personagens SET image = $2 WHERE id = $1", character_id, url)
+    await _fetch("UPDATE waifus SET image = $2 WHERE character_id = $1", character_id, url)
+
+
 # ---------- Reset ----------
 async def contagem_servidor(guild_id: int):
     """Retorna (quantidade de waifus, quantidade de jogadores) do servidor."""

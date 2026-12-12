@@ -3,6 +3,7 @@
 A vitrine é do servidor (todo mundo vê a mesma), troca a cada DURACAO_VITRINE e fica
 salva no banco, então reiniciar o bot não sorteia de novo. Quem comprar primeiro leva.
 """
+import io
 import time
 import traceback
 
@@ -10,6 +11,7 @@ import discord
 from discord.ext import commands
 
 from . import banco, conquistas
+from .fotos import baixar_fotos
 from .trocas import Confirmacao
 from .waifus import RARIDADES, calcular_nota_valor, cortar, montar_embed, raridade_por_rank
 
@@ -113,11 +115,29 @@ class Loja(commands.Cog):
         linhas.append(
             f"Seu ouro: {emoji} **{ouro}** • compre com `{ctx.clean_prefix}comprar <número>`{limite}"
         )
-        await ctx.send(
-            "\n".join(linhas),
-            embeds=[embed_item(ctx.guild, i, emoji) for i in itens],
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
+        await self._enviar_vitrine(ctx, "\n".join(linhas), itens, emoji)
+
+    async def _enviar_vitrine(self, ctx: commands.Context, texto: str, itens: list, emoji: str):
+        """Manda a vitrine com as fotos anexadas. Sem a permissão de anexar, usa os links."""
+        async with ctx.typing():
+            fotos = await baixar_fotos(itens)
+
+        embeds = [embed_item(ctx.guild, i, emoji) for i in itens]  # já com os links atualizados
+        anexos = []
+        for item, embed, foto in zip(itens, embeds, fotos):
+            if foto:
+                dados, extensao = foto
+                nome = f"loja{item['posicao']}.{extensao}"
+                anexos.append(discord.File(io.BytesIO(dados), filename=nome))
+                embed.set_thumbnail(url=f"attachment://{nome}")
+
+        sem_mencao = discord.AllowedMentions.none()
+        try:
+            await ctx.send(texto, embeds=embeds, files=anexos, allowed_mentions=sem_mencao)
+        except discord.Forbidden:
+            await ctx.send(
+                texto, embeds=[embed_item(ctx.guild, i, emoji) for i in itens], allowed_mentions=sem_mencao
+            )
 
     @commands.command(name="comprar", aliases=["buy"])
     @commands.guild_only()
