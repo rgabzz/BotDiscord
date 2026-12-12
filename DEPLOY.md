@@ -58,6 +58,9 @@ python main.py
 
 O `main.py` sobe o endpoint `/health` automaticamente quando existe a variável `PORT` (o que acontece no Web Service). No Worker ele não sobe nada.
 
+## O `$w` só sorteia depois que o catálogo tem ranking
+O `importar_anilist.py` só calcula o ranking (a posição por favoritos) **no final** da varredura. Enquanto isso, o `$w` responde que o catálogo ainda não tem ranking. Pra liberar o sorteio com o que já foi importado, rode em outro terminal `python importar_anilist.py --so-rank` (dá pra repetir quando a importação avançar). Ao pausar a importação com Ctrl+C, o ranking agora também é calculado.
+
 ## Busca rápida (`$buscar` e `$serie`) e perfil do harem
 Na primeira vez que o bot sobe, ele cria sozinho as colunas novas do perfil (`jogadores.harem_*`), a tabela `config_servidor` (emoji por servidor) e, se o banco permitir, a extensão `pg_trgm` com os índices de busca em `personagens` (a criação dos índices pode levar alguns segundos). O Neon permite `pg_trgm`. Se a extensão não puder ser criada, o bot avisa no log e as buscas continuam funcionando, só sem o índice e sem a busca por semelhança (erros de digitação).
 Se preferir rodar na mão, o mesmo está em `migracao_harem_busca.sql`.

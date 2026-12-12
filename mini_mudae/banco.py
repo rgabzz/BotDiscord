@@ -14,6 +14,8 @@ import asyncpg
 from .util import escapar_like, tokens_busca
 
 COOLDOWN_CLAIM = 60 * 60  # 1 waifu por hora (em segundos)
+DAILY_OURO = 100                  # ouro do $daily
+COOLDOWN_DAILY = 24 * 60 * 60     # 1 daily a cada 24 h (em segundos)
 MAX_ROLLS = 10            # rolls por janela
 JANELA_ROLLS = 60 * 60    # a janela de rolls dura 1 hora
 # Emoji da moeda (ouro de leprechaun). Padrão do bot: variável EMOJI_OURO no .env
@@ -73,6 +75,9 @@ ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_nome      TEXT;
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_descricao TEXT;
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_cor       INTEGER;
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_favorita  INTEGER;  -- character_id da waifu da foto
+
+-- Ouro diário ($daily): quando foi o último resgate
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS ultimo_daily BIGINT NOT NULL DEFAULT 0;
 
 -- Emoji da moeda por servidor ($emoji)
 CREATE TABLE IF NOT EXISTS config_servidor (
@@ -190,7 +195,8 @@ async def total_ranqueado() -> int:
 
 async def personagem_por_rank(rank: int):
     row = await _fetchrow(
-        "SELECT id, name, series, image, favoritos, rank FROM personagens WHERE rank = $1",
+        "SELECT id, name, series, image, favoritos, rank FROM personagens "
+        "WHERE rank >= $1 ORDER BY rank LIMIT 1",
         rank,
     )
     return dict(row) if row else None
@@ -549,6 +555,130 @@ async def personagens_da_serie(guild_id: int, serie: str):
         guild_id, serie,
     )
     return [dict(r) for r in rows]
+
+
+# ---------- Daily ----------
+async def resgatar_daily(guild_id: int, user_id: int):
+    """Dá o ouro diário se já passou o tempo de espera.
+    Retorna (ok, novo_saldo, quando_pode_pegar_de_novo). Se ok for False, novo_saldo é None."""
+    agora = int(time.time())
+    novo = await _fetchval(
+        """
+        INSERT INTO jogadores (guild_id, user_id, esmeraldas, ultimo_daily) VALUES ($1, $2, $3, $4)
+        ON CONFLICT (guild_id, user_id) DO UPDATE
+            SET esmeraldas = jogadores.esmeraldas + excluded.esmeraldas,
+                ultimo_daily = excluded.ultimo_daily
+            WHERE jogadores.ultimo_daily + $5 <= excluded.ultimo_daily
+        RETURNING esmeraldas
+        """,
+        guild_id, user_id, DAILY_OURO, agora, COOLDOWN_DAILY,
+    )
+    if novo is not None:
+        return True, novo, agora + COOLDOWN_DAILY
+    ultimo = await _fetchval(
+        "SELECT ultimo_daily FROM jogadores WHERE guild_id = $1 AND user_id = $2",
+        guild_id, user_id,
+    )
+    return False, None, (ultimo or 0) + COOLDOWN_DAILY
+
+
+# ---------- Presentes e trocas ----------
+class _Abortar(Exception):
+    """Cancela a transação (nada é gravado)."""
+
+
+async def transferir_waifu(guild_id: int, de: int, para: int, character_id: int) -> bool:
+    """Passa uma waifu de `de` para `para`. False se `de` não for mais o dono."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            try:
+                async with con.transaction():
+                    ok = await con.fetchval(
+                        "UPDATE waifus SET owner_id = $3 "
+                        "WHERE guild_id = $1 AND character_id = $2 AND owner_id = $4 RETURNING 1",
+                        guild_id, character_id, para, de,
+                    )
+                    if not ok:
+                        raise _Abortar
+                    await con.execute(
+                        "UPDATE jogadores SET harem_favorita = NULL "
+                        "WHERE guild_id = $1 AND user_id = $2 AND harem_favorita = $3",
+                        guild_id, de, character_id,
+                    )
+                    return True
+            except _Abortar:
+                return False
+    return await _com_retry(op)
+
+
+async def trocar_waifus(guild_id: int, user_a: int, waifu_a: int, user_b: int, waifu_b: int) -> bool:
+    """Troca a waifu de A pela de B de uma vez só. False (sem mudar nada) se alguma não for mais do dono."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            try:
+                async with con.transaction():
+                    sql = (
+                        "UPDATE waifus SET owner_id = $3 "
+                        "WHERE guild_id = $1 AND character_id = $2 AND owner_id = $4 RETURNING 1"
+                    )
+                    if not await con.fetchval(sql, guild_id, waifu_a, user_b, user_a):
+                        raise _Abortar
+                    if not await con.fetchval(sql, guild_id, waifu_b, user_a, user_b):
+                        raise _Abortar
+                    for dono, cid in ((user_a, waifu_a), (user_b, waifu_b)):
+                        await con.execute(
+                            "UPDATE jogadores SET harem_favorita = NULL "
+                            "WHERE guild_id = $1 AND user_id = $2 AND harem_favorita = $3",
+                            guild_id, dono, cid,
+                        )
+                    return True
+            except _Abortar:
+                return False
+    return await _com_retry(op)
+
+
+async def transferir_ouro(guild_id: int, de: int, para: int, quantia: int):
+    """Passa ouro de `de` para `para`. Retorna o novo saldo de quem deu, ou None se não tinha o bastante."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                restante = await con.fetchval(
+                    "UPDATE jogadores SET esmeraldas = esmeraldas - $3 "
+                    "WHERE guild_id = $1 AND user_id = $2 AND esmeraldas >= $3 RETURNING esmeraldas",
+                    guild_id, de, quantia,
+                )
+                if restante is None:
+                    return None
+                await con.execute(
+                    """
+                    INSERT INTO jogadores (guild_id, user_id, esmeraldas) VALUES ($1, $2, $3)
+                    ON CONFLICT (guild_id, user_id) DO UPDATE SET esmeraldas = jogadores.esmeraldas + excluded.esmeraldas
+                    """,
+                    guild_id, para, quantia,
+                )
+                return restante
+    return await _com_retry(op)
+
+
+# ---------- Ranking do servidor ($top) ----------
+async def ranking_servidor(guild_id: int, por: str = "valor"):
+    """[(user_id, qtd de waifus, valor total)] do maior pro menor. `por` = 'valor' ou 'quantidade'."""
+    if por == "valor":
+        ordem = "total DESC, qtd DESC"
+    elif por == "quantidade":
+        ordem = "qtd DESC, total DESC"
+    else:  # o critério entra no SQL, então só aceita os dois valores fixos
+        raise ValueError(f"critério de ranking inválido: {por}")
+    rows = await _fetch(
+        f"""
+        SELECT owner_id, COUNT(*) AS qtd, COALESCE(SUM(valor), 0) AS total
+        FROM waifus WHERE guild_id = $1
+        GROUP BY owner_id
+        ORDER BY {ordem}, owner_id
+        """,
+        guild_id,
+    )
+    return [(r["owner_id"], r["qtd"], int(r["total"])) for r in rows]
 
 
 # ---------- Reset ----------

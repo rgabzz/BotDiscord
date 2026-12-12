@@ -146,10 +146,14 @@ class Waifus(commands.Cog):
             waifu = await buscar_waifu()
 
         if waifu is None:
-            await ctx.send(
-                "Não consegui buscar uma waifu agora, tenta de novo 😅 "
-                "(se isso se repetir, o catálogo pode não ter sido importado ainda)"
-            )
+            if await banco.total_ranqueado() == 0:
+                # Tem personagens importadas, mas o ranking só é calculado no fim da importação
+                await ctx.send(
+                    "O catálogo ainda não tem ranking, então não dá pra sortear 🛠️ "
+                    "Quem cuida do bot precisa rodar `python importar_anilist.py --so-rank`."
+                )
+            else:
+                await ctx.send("Não consegui buscar uma waifu agora, tenta de novo 😅")
             return
 
         # Só gasta o roll depois que a busca deu certo

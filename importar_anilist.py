@@ -228,6 +228,8 @@ async def main():
                 await varrer(pool, inicio, args.fim, args.incluir_sem_obra)
             except (KeyboardInterrupt, asyncio.CancelledError):
                 print("Pausado. Rode de novo pra continuar.")
+                # calcula o ranking do que já foi baixado, pra o bot já poder sortear
+                await calcular_ranking(pool)
                 return
         await calcular_ranking(pool)
     finally:

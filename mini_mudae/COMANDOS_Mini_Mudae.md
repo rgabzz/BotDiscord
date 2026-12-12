@@ -16,6 +16,11 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$buscar <nome>` | `$busca`, `$procurar` | Procura uma personagem no catálogo e mostra rank, nota, valor e o dono no servidor (ou **livre**). Dá pra filtrar pela obra: `$buscar Rem \| Re:Zero`. |
 | `$serie <obra>` | `$obra` | Lista as personagens de uma obra (paginado), cada uma com rank, nota, valor e dono/livre. |
 | `$saldo` | `$ouro`, `$esmeraldas`, `$perfil` | Mostra seu ouro, sua coleção e quando pode pegar outra waifu. |
+| `$daily` | `$diario` | Pega **100 de ouro** por dia (1 vez a cada 24 horas). |
+| `$dar @membro <waifu>` | `$presentear`, `$gift` | Dá uma waifu sua de presente. Aparece um cartão com botões **Confirmar / Cancelar** (só você confirma, 60 s). |
+| `$dar @membro ouro <quantia>` | | Dá ouro de presente, também com confirmação. |
+| `$trocar @membro <sua waifu> \| <waifu dele(a)>` | `$troca`, `$trade` | Propõe uma troca. A outra pessoa tem 60 s pra **Aceitar / Recusar** (você também pode cancelar). A troca só vale se as duas waifus ainda forem dos donos no momento do aceite. |
+| `$top [valor \| quantidade]` | `$ranking` | Ranking do servidor por valor total (padrão) ou por quantidade de waifus. Paginado; o rodapé mostra a sua posição. |
 | `$vender <nome>` | `$sell` | Vende uma waifu sua pelo valor dela. Ela volta pro sorteio. |
 | `$emoji [<emoji> \| padrao]` | `$emojiouro` | Mostra o emoji do ouro do servidor. Com a permissão *Gerenciar Servidor*, troca por outro (ex.: o emoji personalizado do ouro de leprechaun) ou volta ao padrão. |
 | `$resetar` | `$reset` | **Só administradores.** Apaga waifus, ouro, rolls, tempos de espera e o perfil do harem de todos do servidor (pede confirmação). |
@@ -46,6 +51,8 @@ As chances ficam na lista `RARIDADES` do `waifus.py` e dá pra mudar à vontade.
 - `catalogo.py`: `$buscar` e `$serie`.
 - `paginas.py`: botões ◀ ▶ reutilizáveis.
 - `util.py`: funções de apoio (busca, cor, emoji).
-- `economia.py`: `$saldo`, `$vender` e `$emoji`.
+- `economia.py`: `$saldo`, `$daily`, `$vender` e `$emoji`.
+- `trocas.py`: `$dar` e `$trocar` (com botões de confirmação).
+- `ranking.py`: `$top`.
 - `tempo.py`: `$tu`.
 - `reset.py`: `$resetar`.

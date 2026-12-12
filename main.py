@@ -23,6 +23,8 @@ EXTENSOES = [
     "mini_mudae.waifus",
     "mini_mudae.harem",
     "mini_mudae.catalogo",
+    "mini_mudae.trocas",
+    "mini_mudae.ranking",
     "mini_mudae.economia",
     "mini_mudae.reset",
     "mini_mudae.tempo",

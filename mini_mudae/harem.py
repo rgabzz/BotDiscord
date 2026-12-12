@@ -54,7 +54,7 @@ def paginas_da_colecao(membro: discord.Member, linhas: list, perfil: dict, emoji
             embed.set_author(name=membro.display_name, icon_url=membro.display_avatar.url)
         if perfil["fav_imagem"]:
             embed.set_thumbnail(url=perfil["fav_imagem"])
-        embed.set_footer(text=f"Página {pagina}/{total_paginas} • {len(linhas)} waifus")
+        embed.set_footer(text=f"Página {pagina}/{total_paginas} • {len(linhas)} waifu" + ("" if len(linhas) == 1 else "s"))
         return embed
 
     return montar_paginas(itens, POR_PAGINA, criar_embed)

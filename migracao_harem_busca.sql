@@ -6,6 +6,9 @@ ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_descricao TEXT;
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_cor       INTEGER;
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_favorita  INTEGER;  -- character_id da waifu da foto
 
+-- Ouro diário ($daily): quando foi o último resgate
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS ultimo_daily BIGINT NOT NULL DEFAULT 0;
+
 -- Emoji do ouro por servidor ($emoji)
 CREATE TABLE IF NOT EXISTS config_servidor (
     guild_id BIGINT PRIMARY KEY,

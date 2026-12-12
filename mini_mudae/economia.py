@@ -8,7 +8,7 @@ from .util import emoji_valido, id_emoji_custom
 
 
 class Economia(commands.Cog):
-    """Ouro: saldo, venda de waifus e emoji da moeda."""
+    """Ouro: saldo, daily, venda de waifus e emoji da moeda."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -60,6 +60,20 @@ class Economia(commands.Cog):
         await ctx.send(
             f"💰 Você vendeu **{nome_waifu}** por {emoji} **{valor}** de ouro. "
             f"Saldo: **{novo_saldo}**."
+        )
+
+    @commands.command(name="daily", aliases=["diario"])
+    @commands.guild_only()
+    async def daily(self, ctx: commands.Context):
+        """Pega o seu ouro diário (1 vez a cada 24 horas)."""
+        ok, novo_saldo, proximo = await banco.resgatar_daily(ctx.guild.id, ctx.author.id)
+        if not ok:
+            await ctx.send(f"⏳ Você já pegou seu ouro diário. Volte <t:{proximo}:R>.")
+            return
+        emoji = banco.emoji_moeda(ctx.guild.id)
+        await ctx.send(
+            f"{emoji} Você recebeu **{banco.DAILY_OURO}** de ouro! "
+            f"Saldo: **{novo_saldo}**. Próximo daily <t:{proximo}:R>."
         )
 
     @commands.command(name="emoji", aliases=["emojiouro"])
