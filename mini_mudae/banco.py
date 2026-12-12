@@ -129,6 +129,17 @@ CREATE TABLE IF NOT EXISTS conquistas (
     PRIMARY KEY (guild_id, user_id, conquista)
 );
 
+-- Vitrine da loja ($loja / $comprar). `janela` = quando a vitrine começou
+CREATE TABLE IF NOT EXISTS loja (
+    guild_id     BIGINT  NOT NULL,
+    posicao      INTEGER NOT NULL,
+    janela       BIGINT  NOT NULL,
+    character_id INTEGER NOT NULL,
+    preco        INTEGER NOT NULL CHECK (preco > 0),
+    comprador    BIGINT,                      -- NULL = ainda à venda
+    PRIMARY KEY (guild_id, posicao)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     chave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
@@ -1045,6 +1056,125 @@ async def conquistas_de(guild_id: int, user_id: int) -> set:
     return {r["conquista"] for r in rows}
 
 
+# ---------- Loja ----------
+_TRAVA_LOJA = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+
+
+async def vitrine(guild_id: int, janela: int):
+    """Itens da vitrine da janela pedida (lista vazia se ainda não foi sorteada)."""
+    rows = await _fetch(
+        f"""
+        SELECT l.posicao, l.preco, l.comprador, {_COLS_PERSONAGEM}
+        FROM loja l
+        JOIN personagens p ON p.id = l.character_id
+        {_JOIN_DONO}
+        WHERE l.guild_id = $1 AND l.janela = $2
+        ORDER BY l.posicao
+        """,
+        guild_id, janela,
+    )
+    return [dict(r) for r in rows]
+
+
+async def gerar_vitrine(guild_id: int, janela: int, faixas: list, quantidade: int, calcular_preco):
+    """Sorteia a vitrine da `janela` só com waifus livres. Não faz nada se ela já existe.
+
+    `faixas` = [(raridade, rank inicial, rank final ou None, peso)]. Primeiro sorteia a
+    raridade pelo peso, depois uma personagem livre dentro dela; raridade esgotada sai
+    do sorteio. `calcular_preco(rank, character_id)` dá o preço."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                # dois $loja juntos não podem sortear duas vitrines
+                await con.execute(_TRAVA_LOJA, f"loja:{guild_id}")
+                if await con.fetchval(
+                    "SELECT 1 FROM loja WHERE guild_id = $1 AND janela = $2 LIMIT 1", guild_id, janela
+                ):
+                    return
+                await con.execute("DELETE FROM loja WHERE guild_id = $1", guild_id)
+                disponiveis = list(faixas)
+                escolhidas: list[int] = []
+                while len(escolhidas) < quantidade and disponiveis:
+                    faixa = random.choices(disponiveis, weights=[f[3] for f in disponiveis], k=1)[0]
+                    _, inicio, fim, _ = faixa
+                    row = await con.fetchrow(
+                        f"""
+                        SELECT p.id, p.rank FROM personagens p {_JOIN_DONO}
+                        WHERE p.rank >= $2 AND ($3::int IS NULL OR p.rank <= $3)
+                          AND w.owner_id IS NULL AND p.id <> ALL($4::int[])
+                        ORDER BY random()
+                        LIMIT 1
+                        """,
+                        guild_id, inicio, fim, escolhidas,
+                    )
+                    if not row:
+                        disponiveis.remove(faixa)
+                        continue
+                    escolhidas.append(row["id"])
+                    await con.execute(
+                        "INSERT INTO loja (guild_id, posicao, janela, character_id, preco) "
+                        "VALUES ($1, $2, $3, $4, $5)",
+                        guild_id, len(escolhidas), janela, row["id"],
+                        calcular_preco(row["rank"], row["id"]),
+                    )
+    await _com_retry(op)
+
+
+async def comprar_da_loja(guild_id: int, user_id: int, janela: int, posicao: int,
+                          nota: float, valor: int, limite: int):
+    """Cobra o ouro e entrega a waifu, tudo junto (não mexe no tempo do claim).
+
+    Retorna (situação, saldo). Situação: 'ok', 'mudou', 'vendida', 'tem_dono',
+    'limite' ou 'sem_ouro'. O saldo só vem no 'ok'."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            try:
+                async with con.transaction():
+                    await con.execute(_TRAVA_LOJA, f"loja:{guild_id}")
+                    item = await con.fetchrow(
+                        "SELECT character_id, preco, comprador FROM loja "
+                        "WHERE guild_id = $1 AND posicao = $2 AND janela = $3",
+                        guild_id, posicao, janela,
+                    )
+                    if not item:
+                        return "mudou", None
+                    if item["comprador"]:
+                        return "vendida", None
+                    if limite:
+                        compras = await con.fetchval(
+                            "SELECT COUNT(*) FROM loja WHERE guild_id = $1 AND janela = $2 AND comprador = $3",
+                            guild_id, janela, user_id,
+                        )
+                        if compras >= limite:
+                            return "limite", None
+                    saldo_novo = await con.fetchval(
+                        "UPDATE jogadores SET esmeraldas = esmeraldas - $3 "
+                        "WHERE guild_id = $1 AND user_id = $2 AND esmeraldas >= $3 RETURNING esmeraldas",
+                        guild_id, user_id, item["preco"],
+                    )
+                    if saldo_novo is None:
+                        return "sem_ouro", None
+                    inseriu = await con.fetchval(
+                        """
+                        INSERT INTO waifus (guild_id, character_id, name, series, image, owner_id, nota, valor)
+                        SELECT $1, id, name, series, image, $3, $4, $5 FROM personagens WHERE id = $2
+                        ON CONFLICT (guild_id, character_id) DO NOTHING
+                        RETURNING 1
+                        """,
+                        guild_id, item["character_id"], user_id, nota, valor,
+                    )
+                    if not inseriu:
+                        raise _Abortar  # devolve o ouro descontado
+                    await con.execute(
+                        "UPDATE loja SET comprador = $3 WHERE guild_id = $1 AND posicao = $2",
+                        guild_id, posicao, user_id,
+                    )
+                    return "ok", saldo_novo
+            except _Abortar:
+                return "tem_dono", None
+    return await _com_retry(op)
+
+
 # ---------- Reset ----------
 async def contagem_servidor(guild_id: int):
     """Retorna (quantidade de waifus, quantidade de jogadores) do servidor."""
@@ -1059,6 +1189,7 @@ async def resetar_servidor(guild_id: int):
         async with pool.acquire() as con:
             async with con.transaction():
                 await con.execute("DELETE FROM apostas WHERE guild_id = $1", guild_id)
+                await con.execute("DELETE FROM loja WHERE guild_id = $1", guild_id)
                 await con.execute("DELETE FROM estatisticas WHERE guild_id = $1", guild_id)
                 await con.execute("DELETE FROM conquistas WHERE guild_id = $1", guild_id)
                 w = await con.execute("DELETE FROM waifus WHERE guild_id = $1", guild_id)

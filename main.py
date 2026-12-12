@@ -36,6 +36,7 @@ EXTENSOES = [
     "mini_mudae.conquistas",
     "mini_mudae.duelo",
     "mini_mudae.boss",
+    "mini_mudae.loja",
 ]
 
 intents = discord.Intents.default()

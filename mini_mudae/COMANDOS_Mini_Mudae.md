@@ -11,7 +11,7 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$harem nome <texto>` | | Dá um nome ao seu harem (até 50 caracteres). |
 | `$harem cor <#hex>` | | Cor do embed do seu harem. Ex.: `$harem cor #ff66aa`. |
 | `$harem descricao <texto>` | `desc`, `bio` | Descrição do seu harem (até 300 caracteres). |
-| `$harem foto <waifu>` | `favorita` | Escolhe uma waifu sua como foto do perfil do harem. |
+| `$harem foto <waifu>` | `favorita`, `thumb` | Escolhe uma waifu sua como foto do perfil do harem. |
 | `$harem limpar` | | Volta nome, descrição, cor e foto ao padrão. |
 | `$ver <nome>` | `$ficha` | Ficha de uma waifu **sua**: imagem grande, raridade, nota, valor, ranking e favoritos. |
 | `$buscar <nome>` | `$im`, `$busca`, `$procurar` | Procura uma personagem no catálogo e mostra rank, nota, valor e o dono no servidor (ou **livre**). Dá pra filtrar pela obra: `$buscar Rem \| Re:Zero`. |
@@ -34,6 +34,8 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$conquistas [@membro]` | `$achievements` | Conquistas do mini-mudae (não viram cargos). |
 | `$help [comando]` | `$ajuda`, `$comandos` | Lista todos os comandos. |
 | `$vender <nome>` | `$divorce`, `$sell` | Vende uma waifu sua pelo valor dela. Ela volta pro sorteio. |
+| `$loja` | `$shop`, `$lojinha` | Mostra a vitrine do servidor: **4 waifus livres** de raridades sorteadas, com preço. Troca a cada 6 h. Lendárias e Épicas são anunciadas no topo. |
+| `$comprar <número>` | `$buy` | Compra a waifu daquele número na vitrine (pede confirmação). **1 compra por jogador em cada vitrine.** Não gasta nem espera o claim. |
 | `$emoji [<emoji> \| padrao]` | `$emojiouro` | Mostra o emoji do ouro do servidor. Com a permissão *Gerenciar Servidor*, troca por outro (ex.: o emoji personalizado do ouro de leprechaun) ou volta ao padrão. |
 | `$resetar` | `$reset` | **Só administradores.** Apaga waifus, ouro, rolls, recargas, tempos de espera e o perfil do harem de todos do servidor (pede confirmação). |
 
@@ -54,6 +56,21 @@ A raridade não muda a chance, ela só define a cor e o emoji do cartão. Nota e
 
 O catálogo tem **todas as personagens femininas do AniList** (importadas com `importar_anilist.py`). A posição é o ranking por favoritos entre elas. As faixas ficam na lista `RARIDADES` do `waifus.py`.
 
+## Loja
+A vitrine é a mesma pra todo mundo do servidor e quem comprar primeiro leva. Ela fica salva no banco, então reiniciar o bot não sorteia de novo. As trocas acontecem a cada 6 h (21h, 3h, 9h e 15h no horário de Brasília), e a vitrine nova é sorteada no primeiro `$loja` ou `$comprar` depois disso.
+
+| Raridade | Chance por espaço | Chance de ter ao menos 1 na vitrine | Preço | Faixa aproximada de preço |
+|---|---|---|---|---|
+| 🌟 Lendária | 2% | ~8% | valor × 3 | 2550 a 3000 |
+| 🟣 Épica | 7% | ~25% | valor × 2,5 | 1700 a 2200 |
+| 🔵 Rara | 18% | ~55% | valor × 2 | 900 a 1400 |
+| 🟢 Incomum | 28% | ~73% | valor × 2 | 400 a 900 |
+| ⚪ Comum | 45% | ~91% | valor × 1,5 (mínimo 50) | 50 a 330 |
+
+O preço é sempre maior que o valor da waifu. Como o `$vender` paga o valor cheio, comprar e revender dá prejuízo. Só entram na vitrine waifus sem dono; se alguém pegar uma no `$w` antes, ela aparece como indisponível. O `$resetar` também limpa a vitrine.
+
+Os ajustes ficam no topo do `loja.py` (`ITENS_VITRINE`, `DURACAO_VITRINE`, `LIMITE_COMPRAS`, `PRECO_MINIMO`, `CHANCES` e `MULTIPLICADORES`).
+
 ## Regras do jogo
 - Moeda: **ouro de leprechaun**. O emoji padrão vem da variável `EMOJI_OURO` do `.env` (se não existir, usa 🪙) e cada servidor pode trocar o seu com `$emoji`. A imagem do emoji está em `assets/ouro_leprechaun.png`: suba no servidor (Configurações → Emojis) com o nome `ouro` e use `$emoji <:ouro:ID>`.
 - Os valores das waifus vão de 10 a 1000 de ouro (não arredondados, veja acima) (a coluna do banco continua se chamando `esmeraldas`, só o que aparece no Discord mudou).
@@ -73,6 +90,7 @@ O catálogo tem **todas as personagens femininas do AniList** (importadas com `i
 - `economia.py`: `$saldo`, `$daily`, `$vender` e `$emoji`.
 - `trocas.py`: `$dar` e `$trocar` (com botões de confirmação).
 - `ranking.py`: `$top`.
+- `loja.py`: `$loja` e `$comprar`.
 - `tempo.py`: `$tu` e `$rolls`.
 - `apostas.py`: `$corrida` e `$roleta`. Cada um pode apostar até **100 de ouro por hora**, somando os dois jogos (`LIMITE_APOSTAS` no `banco.py`).
 - `desafio.py`: `$desafio`.
