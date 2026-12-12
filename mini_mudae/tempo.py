@@ -4,7 +4,8 @@ import time
 import discord
 from discord.ext import commands
 
-from . import banco
+from . import banco, medalhas
+from .waifus import MIN_COOLDOWN_CLAIM
 
 
 def formatar_duracao(segundos: int) -> str:
@@ -31,9 +32,12 @@ class Tempo(commands.Cog):
         membro = membro or ctx.author
         agora = int(time.time())
 
+        b = await medalhas.bonus_de(ctx.guild.id, membro.id)
+        maximo = banco.MAX_ROLLS + b.rolls_extra
+        cooldown = max(MIN_COOLDOWN_CLAIM, banco.COOLDOWN_CLAIM - b.claim_reducao)
         liberado_em, (restantes, reseta_em), recargas = await asyncio.gather(
-            banco.proximo_claim(ctx.guild.id, membro.id),
-            banco.rolls_info(ctx.guild.id, membro.id),
+            banco.proximo_claim(ctx.guild.id, membro.id, cooldown),
+            banco.rolls_info(ctx.guild.id, membro.id, maximo),
             banco.recargas(ctx.guild.id, membro.id),
         )
         if liberado_em <= agora:
@@ -43,28 +47,39 @@ class Tempo(commands.Cog):
 
         if reseta_em > agora:
             rolls = (
-                f"🎲 **{restantes}/{banco.MAX_ROLLS}** restantes — "
+                f"🎲 **{restantes}/{maximo}** restantes — "
                 f"resetam em **{formatar_duracao(reseta_em - agora)}**"
             )
         else:
-            rolls = f"🎲 **{banco.MAX_ROLLS}/{banco.MAX_ROLLS}** disponíveis"
+            rolls = f"🎲 **{maximo}/{maximo}** disponíveis"
 
         embed = discord.Embed(title=f"⏱️ {membro.display_name}", color=discord.Color.green())
         embed.add_field(name="💖 Claim", value=claim, inline=False)
         embed.add_field(name="Rolls", value=rolls, inline=False)
         embed.add_field(name="🔄 Recargas de rolls", value=f"**{recargas}** (use `{ctx.clean_prefix}rolls`)", inline=False)
+        if b.claims_extra:
+            extras = await banco.claims_extra_restantes(ctx.guild.id, membro.id, b.claims_extra)
+            embed.add_field(name="💚 Claims extras", value=f"**{extras}/{b.claims_extra}** (a cada 24 h)", inline=True)
+        if b.busca_usos:
+            alvo, usos, _ = await banco.busca_info(ctx.guild.id, membro.id, b.busca_usos)
+            armado = " • 🔮 **armado!**" if alvo else ""
+            embed.add_field(name="🔮 Rolls garantidos", value=f"**{usos}/{b.busca_usos}**{armado}", inline=True)
+        if b.reset_cooldown is not None:
+            embed.add_field(name="🔄 Renovar", value=f"`{ctx.clean_prefix}renovar` a cada {b.reset_cooldown // 3600} h", inline=True)
         await ctx.send(embed=embed)
 
     @commands.command(name="rolls", aliases=["recarregar", "recarga"])
     @commands.guild_only()
     async def rolls(self, ctx: commands.Context):
-        """Gasta 1 recarga pra voltar aos 10 rolls (só quando os rolls acabaram)."""
+        """Gasta 1 recarga pra voltar ao máximo de rolls (só quando os rolls acabaram)."""
         p = ctx.clean_prefix
-        situacao, n = await banco.usar_recarga(ctx.guild.id, ctx.author.id)
+        b = await medalhas.bonus_de(ctx.guild.id, ctx.author.id)
+        maximo = banco.MAX_ROLLS + b.rolls_extra
+        situacao, n = await banco.usar_recarga(ctx.guild.id, ctx.author.id, maximo)
 
         if situacao == "ok":
             await ctx.send(
-                f"🔄 **Rolls recarregados!** Você tem **{banco.MAX_ROLLS}/{banco.MAX_ROLLS}** de novo. "
+                f"🔄 **Rolls recarregados!** Você tem **{maximo}/{maximo}** de novo. "
                 f"Recargas que sobraram: **{n}**."
             )
         elif situacao == "ainda_tem":
@@ -74,7 +89,7 @@ class Tempo(commands.Cog):
                 f"(você tem **{recargas}** recarga(s) guardada(s))."
             )
         else:  # sem_recarga
-            _, reseta_em = await banco.rolls_info(ctx.guild.id, ctx.author.id)
+            _, reseta_em = await banco.rolls_info(ctx.guild.id, ctx.author.id, maximo)
             await ctx.send(
                 f"😕 Você está sem rolls e sem recargas. Seus rolls voltam sozinhos <t:{reseta_em}:R>.\n"
                 f"Ganhe recargas vencendo um **{p}desafio** ou ficando entre os que mais causaram dano "

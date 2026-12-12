@@ -4,8 +4,9 @@ import time
 import discord
 from discord.ext import commands
 
-from . import banco
+from . import banco, medalhas
 from .util import emoji_valido, id_emoji_custom
+from .waifus import MIN_COOLDOWN_CLAIM
 
 
 class Economia(commands.Cog):
@@ -18,10 +19,13 @@ class Economia(commands.Cog):
     @commands.guild_only()
     async def saldo(self, ctx: commands.Context):
         """Mostra seu ouro, sua coleção e quando pode pegar outra waifu."""
-        ouro, (qtd, total), liberado_em = await asyncio.gather(
+        b = await medalhas.bonus_de(ctx.guild.id, ctx.author.id)
+        cooldown = max(MIN_COOLDOWN_CLAIM, banco.COOLDOWN_CLAIM - b.claim_reducao)
+        ouro, (qtd, total), liberado_em, niveis = await asyncio.gather(
             banco.saldo(ctx.guild.id, ctx.author.id),
             banco.resumo(ctx.guild.id, ctx.author.id),
-            banco.proximo_claim(ctx.guild.id, ctx.author.id),
+            banco.proximo_claim(ctx.guild.id, ctx.author.id, cooldown),
+            banco.medalhas_do_jogador(ctx.guild.id, ctx.author.id),
         )
         emoji = banco.emoji_moeda(ctx.guild.id)
 
@@ -34,6 +38,9 @@ class Economia(commands.Cog):
         embed.add_field(name="Ouro", value=f"{emoji} {ouro}", inline=True)
         embed.add_field(name="Waifus", value=f"{qtd} (valor total: {total})", inline=True)
         embed.add_field(name="Próximo claim", value=status, inline=False)
+        if niveis:
+            linha = " ".join(f"{m['emoji']}{niveis[m['id']]}" for m in medalhas.MEDALHAS if m["id"] in niveis)
+            embed.add_field(name="🍀 Medalhas", value=linha, inline=False)
         await ctx.send(embed=embed)
 
     @commands.command(name="vender", aliases=["divorce", "sell"])
@@ -68,14 +75,22 @@ class Economia(commands.Cog):
     @commands.command(name="daily", aliases=["dk", "diario"])
     @commands.guild_only()
     async def daily(self, ctx: commands.Context):
-        """Pega o seu ouro diário (1 vez a cada 24 horas)."""
-        ok, novo_saldo, proximo = await banco.resgatar_daily(ctx.guild.id, ctx.author.id)
+        """Pega o seu ouro diário (1 vez a cada 24 horas). Normalmente 100, mas pode vir de 125 até 1000."""
+        b = await medalhas.bonus_de(ctx.guild.id, ctx.author.id)
+        quantia, base = medalhas.sortear_daily(b)
+        ok, novo_saldo, proximo = await banco.resgatar_daily(ctx.guild.id, ctx.author.id, quantia)
         if not ok:
             await ctx.send(f"⏳ Você já pegou seu ouro diário. Volte <t:{proximo}:R>.")
             return
         emoji = banco.emoji_moeda(ctx.guild.id)
+        if base >= medalhas.DAILY_RARO_MIN:
+            sorte = "🎰 **JACKPOT!** "
+        elif base > medalhas.DAILY_BASE:
+            sorte = "🍀 **Sorte grande!** "
+        else:
+            sorte = ""
         await ctx.send(
-            f"{emoji} Você recebeu **{banco.DAILY_OURO}** de ouro! "
+            f"{sorte}{emoji} Você recebeu **{quantia}** de ouro! "
             f"Saldo: **{novo_saldo}**. Próximo daily <t:{proximo}:R>."
         )
 

@@ -4,8 +4,8 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 
 | Comando | Apelidos | O que faz |
 |---|---|---|
-| `$w` | `$wa`, `$waifu`, `$roll` | Sorteia uma waifu com raridade, nota, valor e botão 💖 Claim. Limite de 10 rolls por hora. Nos primeiros 10 s só quem deu o roll pode pegar. |
-| `$tu [@membro]` | `$ru`, `$mu`, `$tempo` | Mostra em quanto tempo você pode dar claim de novo, quantos rolls ainda tem e quantas recargas de rolls guardou. |
+| `$w` | `$wa`, `$waifu`, `$roll` | Sorteia uma waifu com raridade, nota, valor e botão 💖 Claim. Limite de 10 rolls por hora (as medalhas aumentam). Nos primeiros 10 s só quem deu o roll pode pegar. |
+| `$tu [@membro]` | `$ru`, `$mu`, `$tempo` | Mostra em quanto tempo você pode dar claim de novo (cooldown de **2 h**, as medalhas reduzem), quantos rolls ainda tem e quantas recargas de rolls guardou. |
 | `$rolls` | `$recarga`, `$recarregar` | Gasta **1 recarga** pra voltar aos 10 rolls na hora. Só vale **quando os rolls acabaram** (com rolls sobrando ele não gasta nada). Recargas se ganham em `$desafio` e `$boss` (veja abaixo). |
 | `$harem [@membro]` | `$colecao`, `$mm` | Mostra o harem (sua coleção ou a de outro membro), com o valor total. **Paginado com botões ◀ ▶** (10 por página; só quem pediu vira a página). |
 | `$harem nome <texto>` | | Dá um nome ao seu harem (até 50 caracteres). |
@@ -17,13 +17,13 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$buscar <nome>` | `$im`, `$busca`, `$procurar` | Procura uma personagem no catálogo e mostra rank, nota, valor e o dono no servidor (ou **livre**). Dá pra filtrar pela obra: `$buscar Rem \| Re:Zero`. |
 | `$serie <obra>` | `$ima`, `$obra` | Lista as personagens de uma obra (paginado), cada uma com rank, nota, valor e dono/livre. |
 | `$saldo` | `$k`, `$kakera`, `$ouro`, `$esmeraldas`, `$perfil` | Mostra seu ouro, sua coleção e quando pode pegar outra waifu. |
-| `$daily` | `$dk`, `$diario` | Pega **100 de ouro** por dia (1 vez a cada 24 horas). |
+| `$daily` | `$dk`, `$diario` | Pega ouro 1 vez a cada 24 horas: normalmente **100**, mas pode vir **125, 150, 200, 300, 500, 750 ou até 1000** (tabela abaixo). As medalhas melhoram as chances. |
 | `$dar @membro <waifu>` | `$give`, `$presentear`, `$gift` | Dá uma waifu sua de presente. Aparece um cartão com botões **Confirmar / Cancelar** (só você confirma, 60 s). |
 | `$dar @membro ouro <quantia>` | | Dá ouro de presente, também com confirmação. |
 | `$trocar @membro <sua waifu> \| <waifu dele(a)>` | `$troca`, `$trade` | Propõe uma troca. A outra pessoa tem 60 s pra **Aceitar / Recusar** (você também pode cancelar). A troca só vale se as duas waifus ainda forem dos donos no momento do aceite. |
 | `$top [valor \| quantidade]` | `$ranking` | Ranking do servidor por valor total (padrão) ou por quantidade de waifus. Paginado; o rodapé mostra a sua posição. |
 | `$caras` | `$top100`, `$maiscaras` | As 100 personagens mais valiosas do banco, com o dono de cada uma (paginado). |
-| `$wish <nome> [\| obra]` | `$desejar` | Põe uma personagem na sua wishlist (até 20). Quando alguém der roll nela, o bot te marca. |
+| `$wish <nome> [\| obra]` | `$desejar` | Põe uma personagem na sua wishlist (**5 vagas**; a medalha Ouro do Leprechaun libera mais). Quando alguém der roll nela, o bot te marca. |
 | `$unwish <nome> [\| obra]` | `$wr`, `$wishremove` | Tira uma personagem da sua wishlist. |
 | `$wishlist [@membro]` | `$wl`, `$desejos` | Mostra a wishlist e quem é dono de cada personagem. |
 | `$corrida` | `$cavalos` | **Só administradores.** Abre uma corrida com 5 cavalos. Cada um clica no cavalo, digita quanto apostar (60 s), e quem acertar recebe **5x**. Quando as apostas fecham, a corrida aparece animada numa mensagem nova. |
@@ -31,6 +31,10 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$desafio <prêmio> [top]` | `$quemeh` | **Só administradores.** Mostra uma waifu borrada; o primeiro a escrever o nome leva o prêmio **+ 1 recarga de rolls** (`RECARGAS_DESAFIO` no `desafio.py`; 0 desliga). `top` é de quantas mais famosas sortear (padrão 200). |
 | `$duelo @membro <sua waifu> \| <waifu dele(a)>` | `$duel`, `$x1` | As duas brigam se a pessoa aceitar. Nota maior dá vantagem, mas a zebra pode ganhar. Não vale ouro. |
 | `$boss <prêmio> [vida]` | | **Só administradores.** Todos atacam por 90 s; se o boss cair, o prêmio é dividido pelo dano (vida padrão 2000) e os **3 que mais bateram ganham 1 recarga de rolls** (`RECARGAS_TOP` no `boss.py`; 0 desliga). |
+| `$medalhas [número]` | `$medalha`, `$trevos`, `$medals` | Mostra suas 6 medalhas (nível, custo do próximo e bloqueios) ou os detalhes de uma. |
+| `$upar <número ou nome>` | `$comprarmedalha`, `$melhorar` | Compra a medalha (nível 1) ou sobe um nível, pagando em ouro (pede confirmação). |
+| `$garantir <wishlist \| obra>` | `$guarantee` | **Bênção Divina.** Garante que o seu próximo `$w` seja da wishlist ou da obra escolhida. |
+| `$renovar` | `$rt` | **Fortuna Celestial.** Reinicia rolls e cooldown do claim na hora. |
 | `$conquistas [@membro]` | `$achievements` | Conquistas do mini-mudae (não viram cargos). |
 | `$help [comando]` | `$ajuda`, `$comandos` | Lista todos os comandos. |
 | `$vender <nome>` | `$divorce`, `$sell` | Vende uma waifu sua pelo valor dela. Ela volta pro sorteio. |
@@ -100,3 +104,21 @@ Os ajustes ficam no topo do `loja.py` (`ITENS_VITRINE`, `DURACAO_VITRINE`, `LIMI
 - `duelo.py`, `boss.py`, `conquistas.py`: `$duelo`, `$boss` e `$conquistas`.
 - `wishlist.py`: `$wish`, `$unwish` e `$wishlist`.
 - `reset.py`: `$resetar`.
+
+## Medalhas
+São **6 medalhas** com **5 níveis** cada, compradas com ouro (`$upar`). Os bônus de todas **somam**. Só dá pra comprar a próxima quando a anterior estiver no **nível 5**. As imagens vêm em `assets/medalhas/` e já são usadas por padrão (não precisa configurar nada no servidor).
+
+| # | Medalha | Efeitos (nível 1 → 5) |
+|---|---|---|
+| 1 | 🥉 Trevo de Bronze | +10% → +50% de chance de Rara, Épica e Lendária • +1 → +3 rolls por hora |
+| 2 | 🥈 Trevo de Prata | Claim 10 → 50 min mais rápido (de 2 h até 1 h 10) • +3 → +15 pontos de % nos prêmios do daily de 125 a 300 |
+| 3 | 🥇 Ouro do Leprechaun | 5% → 25% de chance do roll vir da wishlist • +2 → +10 vagas na wishlist |
+| 4 | 💚 Tesouro Esmeralda | 1 → 3 claims extras a cada 24 h (ignoram o cooldown) • +0,5 → +3 pontos de % nos prêmios do daily de 500 a 1000 |
+| 5 | 🔮 Fortuna Celestial | `$renovar` reinicia rolls e claim (espera de 24 h → 8 h) • +10% → +60% de chance de Lendária |
+| 6 | 😇 Bênção Divina | `$garantir`: 1 → 3 rolls garantidos a cada 24 h (wishlist ou obra) • +10% → +50% de ouro em todo daily |
+
+Custos (ouro) por nível: Bronze 1000/1150/1300/1450/1600 • Prata 1800/2000/2200/2400/2600 • Ouro 2800/3000/3250/3500/3750 • Esmeralda 4000/4250/4500/4750/5000 • Celestial 5200/5400/5600/5800/6000 • Divina 6200/6400/6600/6800/7000.
+
+**Daily (sem medalhas):** 100 (≈65%) • 125 (15%) • 150 (10%) • 200 (5%) • 300 (2,5%) • 500 (1,2%) • 750 (0,6%) • 1000 (0,2%). A Prata aumenta as faixas de 125 a 300 e a Esmeralda as de 500 a 1000; a Bênção Divina soma % em cima do que cair.
+
+Tudo isso (custos, efeitos, chances base do daily) fica na lista `MEDALHAS` e nas constantes do topo de `medalhas.py`. O cooldown do claim nunca fica abaixo de 30 min (`MIN_COOLDOWN_CLAIM` em `waifus.py`). A raridade das medalhas só muda os pesos do sorteio de quem a tem: sem medalha, o sorteio continua uniforme.

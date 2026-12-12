@@ -13,8 +13,9 @@ import asyncpg
 
 from .util import escapar_like, tokens_busca
 
-COOLDOWN_CLAIM = 60 * 60  # 1 waifu por hora (em segundos)
-DAILY_OURO = 100                  # ouro do $daily
+COOLDOWN_CLAIM = 2 * 60 * 60  # 1 claim a cada 2 horas (em segundos); a medalha de prata reduz
+JANELA_EXTRA = 24 * 60 * 60   # janela dos claims extras, dos garantidos e do reset das medalhas
+DAILY_OURO = 100                  # ouro base do $daily (o valor real é sorteado em medalhas.sortear_daily)
 COOLDOWN_DAILY = 24 * 60 * 60     # 1 daily a cada 24 h (em segundos)
 MAX_ROLLS = 10            # rolls por janela
 JANELA_ROLLS = 60 * 60    # a janela de rolls dura 1 hora
@@ -139,6 +140,22 @@ CREATE TABLE IF NOT EXISTS loja (
     comprador    BIGINT,                      -- NULL = ainda à venda
     PRIMARY KEY (guild_id, posicao)
 );
+
+-- Medalhas ($medalhas / $upar): 6 medalhas com 5 níveis, compradas com ouro
+CREATE TABLE IF NOT EXISTS medalhas (
+    guild_id BIGINT  NOT NULL,
+    user_id  BIGINT  NOT NULL,
+    medalha  TEXT    NOT NULL,
+    nivel    INTEGER NOT NULL CHECK (nivel BETWEEN 1 AND 5),
+    PRIMARY KEY (guild_id, user_id, medalha)
+);
+-- Claims extras (Tesouro Esmeralda), renovar (Fortuna Celestial) e roll garantido (Bênção Divina)
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS claims_extra_usados INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS claims_extra_inicio  BIGINT  NOT NULL DEFAULT 0;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS reset_ultimo         BIGINT  NOT NULL DEFAULT 0;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS busca_usos           INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS busca_inicio         BIGINT  NOT NULL DEFAULT 0;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS busca_alvo           TEXT;
 
 CREATE TABLE IF NOT EXISTS meta (
     chave TEXT PRIMARY KEY,
@@ -267,22 +284,54 @@ async def personagem_por_rank(rank: int):
     return dict(row) if row else None
 
 
-async def sortear_personagem(guild_id: int):
-    """Sorteia uma personagem (todas com a mesma chance) já com o dono no servidor
+_SEL_SORTEIO = """
+    SELECT p.id, p.name, p.series, p.image, p.favoritos, p.rank, w.owner_id,
+           ARRAY(SELECT l.user_id FROM wishlist l
+                 WHERE l.guild_id = $1 AND l.character_id = p.id) AS desejada_por
+    FROM personagens p
+    LEFT JOIN waifus w ON w.guild_id = $1 AND w.character_id = p.id
+"""
+
+
+async def sortear_personagem(guild_id: int, ini: int = 1, fim: int | None = None):
+    """Sorteia uma personagem (todas da faixa com a mesma chance) já com o dono no servidor
     (`owner_id`) e quem a tem na wishlist (`desejada_por`). Tudo numa consulta só.
+    `ini`/`fim` limitam a faixa do ranking (sem eles, sorteia o catálogo inteiro).
     O rank é denso (1..N), então basta sortear um número e buscar pelo índice."""
     row = await _fetchrow(
-        """
-        SELECT p.id, p.name, p.series, p.image, p.favoritos, p.rank, w.owner_id,
-               ARRAY(SELECT l.user_id FROM wishlist l
-                     WHERE l.guild_id = $1 AND l.character_id = p.id) AS desejada_por
-        FROM personagens p
-        LEFT JOIN waifus w ON w.guild_id = $1 AND w.character_id = p.id
-        WHERE p.rank >= (SELECT 1 + floor(random() * MAX(rank))::int FROM personagens)
+        _SEL_SORTEIO + """
+        WHERE p.rank >= (SELECT $2::int + floor(random() * (COALESCE($3::int, MAX(rank)) - $2::int + 1))::int
+                         FROM personagens)
         ORDER BY p.rank
         LIMIT 1
         """,
-        guild_id,
+        guild_id, ini, fim,
+    )
+    return dict(row) if row else None
+
+
+async def sortear_da_wishlist(guild_id: int, user_id: int):
+    """Uma personagem aleatória da wishlist do jogador (dá preferência às que estão livres)."""
+    row = await _fetchrow(
+        _SEL_SORTEIO + """
+        JOIN wishlist mine ON mine.guild_id = $1 AND mine.user_id = $2 AND mine.character_id = p.id
+        ORDER BY (w.owner_id IS NOT NULL), random()
+        LIMIT 1
+        """,
+        guild_id, user_id,
+    )
+    return dict(row) if row else None
+
+
+async def sortear_da_serie(guild_id: int, serie: str):
+    """Uma personagem aleatória da obra (dá preferência às que estão livres)."""
+    row = await _fetchrow(
+        _SEL_SORTEIO + """
+        WHERE p.series = $2 AND p.rank IS NOT NULL
+        ORDER BY (w.owner_id IS NOT NULL), random()
+        LIMIT 1
+        """,
+        guild_id, serie,
     )
     return dict(row) if row else None
 
@@ -349,13 +398,17 @@ async def remover_wish(guild_id: int, user_id: int, character_id: int):
 
 
 # ---------- Waifus ----------
-async def registrar_claim(guild_id: int, user_id: int, w: dict) -> str:
+async def registrar_claim(guild_id: int, user_id: int, w: dict,
+                          cooldown: int = COOLDOWN_CLAIM, extras: int = 0) -> str:
     """Salva a waifu no jogador e inicia o tempo de espera, tudo junto.
-    Retorna 'ok', 'espera' (ainda no tempo de espera) ou 'tem_dono'."""
+    `cooldown` é a espera do jogador (a medalha de prata reduz) e `extras` quantos claims
+    extras ele tem a cada 24 h (Tesouro Esmeralda): se estiver em espera, gasta um deles.
+    Retorna 'ok', 'ok_extra' (usou um claim extra), 'espera' ou 'tem_dono'."""
     async def op(pool):
         async with pool.acquire() as con:
             try:
                 async with con.transaction():
+                    agora = int(time.time())
                     # só atualiza se o tempo de espera já passou (e trava a linha do jogador)
                     liberado = await con.fetchval(
                         """
@@ -364,10 +417,28 @@ async def registrar_claim(guild_id: int, user_id: int, w: dict) -> str:
                             WHERE jogadores.ultimo_claim + $4 <= excluded.ultimo_claim
                         RETURNING 1
                         """,
-                        guild_id, user_id, int(time.time()), COOLDOWN_CLAIM,
+                        guild_id, user_id, agora, cooldown,
                     )
+                    extra = False
                     if not liberado:
-                        return "espera"
+                        if extras <= 0:
+                            return "espera"
+                        usou = await con.fetchval(
+                            """
+                            UPDATE jogadores SET
+                                claims_extra_usados = CASE WHEN $3 - claims_extra_inicio >= $4
+                                                           THEN 1 ELSE claims_extra_usados + 1 END,
+                                claims_extra_inicio = CASE WHEN $3 - claims_extra_inicio >= $4
+                                                           THEN $3 ELSE claims_extra_inicio END
+                            WHERE guild_id = $1 AND user_id = $2
+                              AND ($3 - claims_extra_inicio >= $4 OR claims_extra_usados < $5)
+                            RETURNING 1
+                            """,
+                            guild_id, user_id, agora, JANELA_EXTRA, extras,
+                        )
+                        if not usou:
+                            return "espera"
+                        extra = True
                     inseriu = await con.fetchval(
                         """
                         INSERT INTO waifus (guild_id, character_id, name, series, image, owner_id, nota, valor)
@@ -378,20 +449,31 @@ async def registrar_claim(guild_id: int, user_id: int, w: dict) -> str:
                         guild_id, w["id"], w["name"], w["series"], w["image"], user_id, w["nota"], w["valor"],
                     )
                     if not inseriu:
-                        raise _Abortar  # desfaz o tempo de espera
-                    return "ok"
+                        raise _Abortar  # desfaz o tempo de espera (ou o claim extra)
+                    return "ok_extra" if extra else "ok"
             except _Abortar:
                 return "tem_dono"
     return await _com_retry(op)
 
 
-async def proximo_claim(guild_id: int, user_id: int) -> int:
+async def proximo_claim(guild_id: int, user_id: int, cooldown: int = COOLDOWN_CLAIM) -> int:
     """Timestamp (em segundos) de quando o jogador poderá pegar outra waifu."""
     ultimo = await _fetchval(
         "SELECT ultimo_claim FROM jogadores WHERE guild_id = $1 AND user_id = $2",
         guild_id, user_id,
     )
-    return ultimo + COOLDOWN_CLAIM if ultimo is not None else 0
+    return ultimo + cooldown if ultimo is not None else 0
+
+
+async def claims_extra_restantes(guild_id: int, user_id: int, extras: int) -> int:
+    """Quantos claims extras ainda restam na janela de 24 h."""
+    row = await _fetchrow(
+        "SELECT claims_extra_usados, claims_extra_inicio FROM jogadores WHERE guild_id = $1 AND user_id = $2",
+        guild_id, user_id,
+    )
+    if not row or int(time.time()) - row["claims_extra_inicio"] >= JANELA_EXTRA:
+        return extras
+    return max(extras - row["claims_extra_usados"], 0)
 
 
 async def lista_colecao(guild_id: int, user_id: int):
@@ -457,20 +539,20 @@ async def vender_waifu(guild_id: int, user_id: int, character_id: int):
 
 
 # ---------- Rolls ----------
-async def rolls_info(guild_id: int, user_id: int):
+async def rolls_info(guild_id: int, user_id: int, maximo: int = MAX_ROLLS):
     """Retorna (rolls restantes, timestamp em que a janela reseta).
-    Se o jogador não tem janela ativa, volta (MAX_ROLLS, 0)."""
+    Se o jogador não tem janela ativa, volta (maximo, 0). `maximo` = 10 + rolls das medalhas."""
     row = await _fetchrow(
         "SELECT rolls_usados, rolls_inicio FROM jogadores WHERE guild_id = $1 AND user_id = $2",
         guild_id, user_id,
     )
     agora = int(time.time())
     if not row or agora - row["rolls_inicio"] >= JANELA_ROLLS:
-        return MAX_ROLLS, 0
-    return MAX_ROLLS - row["rolls_usados"], row["rolls_inicio"] + JANELA_ROLLS
+        return maximo, 0
+    return max(maximo - row["rolls_usados"], 0), row["rolls_inicio"] + JANELA_ROLLS
 
 
-async def usar_roll(guild_id: int, user_id: int):
+async def usar_roll(guild_id: int, user_id: int, maximo: int = MAX_ROLLS):
     """Gasta 1 roll. Retorna (conseguiu, rolls restantes, timestamp em que a janela reseta).
     É um comando SQL só: rápido, e dois $w simultâneos não furam o limite."""
     agora = int(time.time())
@@ -485,11 +567,11 @@ async def usar_roll(guild_id: int, user_id: int):
             WHERE excluded.rolls_inicio - jogadores.rolls_inicio >= $4 OR jogadores.rolls_usados < $5
         RETURNING rolls_usados, rolls_inicio
         """,
-        guild_id, user_id, agora, JANELA_ROLLS, MAX_ROLLS,
+        guild_id, user_id, agora, JANELA_ROLLS, maximo,
     )
     if row:
-        return True, MAX_ROLLS - row["rolls_usados"], row["rolls_inicio"] + JANELA_ROLLS
-    _, reseta_em = await rolls_info(guild_id, user_id)
+        return True, maximo - row["rolls_usados"], row["rolls_inicio"] + JANELA_ROLLS
+    _, reseta_em = await rolls_info(guild_id, user_id, maximo)
     return False, 0, reseta_em
 
 
@@ -511,7 +593,7 @@ async def somar_recargas(guild_id: int, user_id: int, quantia: int = 1):
     await _fetch(_SOMAR_RECARGAS, guild_id, user_id, quantia)
 
 
-async def usar_recarga(guild_id: int, user_id: int):
+async def usar_recarga(guild_id: int, user_id: int, maximo: int = MAX_ROLLS):
     """Gasta 1 recarga e volta os rolls ao máximo. Só vale quando os rolls acabaram.
     Retorna (situação, número):
       ('ok', recargas que sobraram)
@@ -527,9 +609,9 @@ async def usar_recarga(guild_id: int, user_id: int):
                     guild_id, user_id,
                 )
                 if not row:  # nunca jogou: está com todos os rolls
-                    return "ainda_tem", MAX_ROLLS
+                    return "ainda_tem", maximo
                 janela_ativa = int(time.time()) - row["rolls_inicio"] < JANELA_ROLLS
-                restantes = MAX_ROLLS - row["rolls_usados"] if janela_ativa else MAX_ROLLS
+                restantes = max(maximo - row["rolls_usados"], 0) if janela_ativa else maximo
                 if restantes > 0:
                     return "ainda_tem", restantes
                 if row["recargas"] <= 0:
@@ -733,8 +815,8 @@ async def personagens_da_serie(guild_id: int, serie: str):
 
 
 # ---------- Daily ----------
-async def resgatar_daily(guild_id: int, user_id: int):
-    """Dá o ouro diário se já passou o tempo de espera.
+async def resgatar_daily(guild_id: int, user_id: int, quantia: int = DAILY_OURO):
+    """Dá o ouro diário (`quantia`, sorteada em medalhas.sortear_daily) se já passou o tempo de espera.
     Retorna (ok, novo_saldo, quando_pode_pegar_de_novo). Se ok for False, novo_saldo é None."""
     agora = int(time.time())
     novo = await _fetchval(
@@ -746,7 +828,7 @@ async def resgatar_daily(guild_id: int, user_id: int):
             WHERE jogadores.ultimo_daily + $5 <= excluded.ultimo_daily
         RETURNING esmeraldas
         """,
-        guild_id, user_id, DAILY_OURO, agora, COOLDOWN_DAILY,
+        guild_id, user_id, quantia, agora, COOLDOWN_DAILY,
     )
     if novo is not None:
         return True, novo, agora + COOLDOWN_DAILY
@@ -1198,7 +1280,134 @@ async def resetar_servidor(guild_id: int):
                 await con.execute("DELETE FROM loja WHERE guild_id = $1", guild_id)
                 await con.execute("DELETE FROM estatisticas WHERE guild_id = $1", guild_id)
                 await con.execute("DELETE FROM conquistas WHERE guild_id = $1", guild_id)
+                await con.execute("DELETE FROM medalhas WHERE guild_id = $1", guild_id)
                 w = await con.execute("DELETE FROM waifus WHERE guild_id = $1", guild_id)
                 j = await con.execute("DELETE FROM jogadores WHERE guild_id = $1", guild_id)
                 return int(w.split()[-1]), int(j.split()[-1])
     return await _com_retry(op)
+
+
+# ---------- Medalhas ----------
+async def medalhas_do_jogador(guild_id: int, user_id: int) -> dict:
+    """{id da medalha: nível} das medalhas que o jogador tem."""
+    rows = await _fetch(
+        "SELECT medalha, nivel FROM medalhas WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+    )
+    return {r["medalha"]: r["nivel"] for r in rows}
+
+
+async def evoluir_medalha(guild_id: int, user_id: int, medalha: str, nivel_novo: int, custo: int,
+                          requisito: str | None, nivel_max: int):
+    """Compra a medalha (nível 1) ou sobe um nível, cobrando o ouro, tudo junto.
+    `requisito` = medalha anterior, que precisa estar no nível máximo.
+    Retorna (situação, saldo). Situação: 'ok', 'sem_ouro', 'bloqueada', 'mudou' ou 'maximo'."""
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                await con.execute(_TRAVA_LOJA, f"medalha:{guild_id}:{user_id}")
+                rows = await con.fetch(
+                    "SELECT medalha, nivel FROM medalhas WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+                )
+                niveis = {r["medalha"]: r["nivel"] for r in rows}
+                atual = niveis.get(medalha, 0)
+                if atual >= nivel_max:
+                    return "maximo", None
+                if atual + 1 != nivel_novo:
+                    return "mudou", None
+                if requisito and niveis.get(requisito, 0) < nivel_max:
+                    return "bloqueada", None
+                saldo_novo = await con.fetchval(
+                    "UPDATE jogadores SET esmeraldas = esmeraldas - $3 "
+                    "WHERE guild_id = $1 AND user_id = $2 AND esmeraldas >= $3 RETURNING esmeraldas",
+                    guild_id, user_id, custo,
+                )
+                if saldo_novo is None:
+                    return "sem_ouro", None
+                await con.execute(
+                    """
+                    INSERT INTO medalhas (guild_id, user_id, medalha, nivel) VALUES ($1, $2, $3, $4)
+                    ON CONFLICT (guild_id, user_id, medalha) DO UPDATE SET nivel = excluded.nivel
+                    """,
+                    guild_id, user_id, medalha, nivel_novo,
+                )
+                return "ok", saldo_novo
+    return await _com_retry(op)
+
+
+async def usar_renovar(guild_id: int, user_id: int, espera: int):
+    """Fortuna Celestial: volta os rolls e o claim (e os claims extras) ao começo.
+    Retorna (ok, timestamp da próxima renovação)."""
+    agora = int(time.time())
+    ok = await _fetchval(
+        """
+        UPDATE jogadores SET rolls_usados = 0, rolls_inicio = 0, ultimo_claim = 0,
+                             claims_extra_usados = 0, claims_extra_inicio = 0, reset_ultimo = $3
+        WHERE guild_id = $1 AND user_id = $2 AND reset_ultimo + $4 <= $3
+        RETURNING 1
+        """,
+        guild_id, user_id, agora, espera,
+    )
+    if ok:
+        return True, agora + espera
+    ultimo = await _fetchval(
+        "SELECT reset_ultimo FROM jogadores WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+    )
+    if ultimo is None:  # jogador sem linha ainda: não tem o que renovar, mas pode usar depois
+        await _fetch(
+            "INSERT INTO jogadores (guild_id, user_id, reset_ultimo) VALUES ($1, $2, $3) "
+            "ON CONFLICT DO NOTHING", guild_id, user_id, agora,
+        )
+        return True, agora + espera
+    return False, ultimo + espera
+
+
+async def busca_info(guild_id: int, user_id: int, maximo: int):
+    """Bênção Divina. Retorna (alvo armado ou None, usos que restam, quando a janela de 24 h reseta)."""
+    row = await _fetchrow(
+        "SELECT busca_usos, busca_inicio, busca_alvo FROM jogadores WHERE guild_id = $1 AND user_id = $2",
+        guild_id, user_id,
+    )
+    if not row:
+        return None, maximo, 0
+    agora = int(time.time())
+    if agora - row["busca_inicio"] >= JANELA_EXTRA:
+        return row["busca_alvo"], maximo, 0
+    return row["busca_alvo"], max(maximo - row["busca_usos"], 0), row["busca_inicio"] + JANELA_EXTRA
+
+
+async def armar_busca(guild_id: int, user_id: int, alvo: str, maximo: int):
+    """Gasta 1 uso e deixa o próximo roll garantido ('wishlist' ou 'serie:<obra>').
+    Retorna (ok, usos que restam, quando a janela reseta)."""
+    agora = int(time.time())
+    row = await _fetchrow(
+        """
+        INSERT INTO jogadores (guild_id, user_id, busca_usos, busca_inicio, busca_alvo) VALUES ($1, $2, 1, $3, $5)
+        ON CONFLICT (guild_id, user_id) DO UPDATE SET
+            busca_usos = CASE WHEN excluded.busca_inicio - jogadores.busca_inicio >= $4
+                              THEN 1 ELSE jogadores.busca_usos + 1 END,
+            busca_inicio = CASE WHEN excluded.busca_inicio - jogadores.busca_inicio >= $4
+                                THEN excluded.busca_inicio ELSE jogadores.busca_inicio END,
+            busca_alvo = excluded.busca_alvo
+            WHERE excluded.busca_inicio - jogadores.busca_inicio >= $4 OR jogadores.busca_usos < $6
+        RETURNING busca_usos, busca_inicio
+        """,
+        guild_id, user_id, agora, JANELA_EXTRA, alvo, maximo,
+    )
+    if row:
+        return True, maximo - row["busca_usos"], row["busca_inicio"] + JANELA_EXTRA
+    _, _, reseta_em = await busca_info(guild_id, user_id, maximo)
+    return False, 0, reseta_em
+
+
+async def limpar_busca(guild_id: int, user_id: int):
+    """Tira o roll garantido armado (depois que ele foi usado)."""
+    await _fetch(
+        "UPDATE jogadores SET busca_alvo = NULL WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+    )
+
+
+async def busca_alvo_armado(guild_id: int, user_id: int):
+    """O roll garantido que o jogador deixou armado ('wishlist' ou 'serie:<obra>'), ou None."""
+    return await _fetchval(
+        "SELECT busca_alvo FROM jogadores WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+    )

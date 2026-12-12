@@ -1,15 +1,17 @@
+import random
 import time
 
 import discord
 from discord.ext import commands
 
-from . import banco, conquistas
+from . import banco, conquistas, medalhas
 
 # O catálogo (todas as personagens femininas do AniList) é importado pro banco
 # uma vez com `python importar_anilist.py`. Aqui o bot só sorteia do banco.
 # O "rank" é a posição por favoritos no AniList (1 = a mais favoritada).
 NOTA_RANK_MAX = 2000  # a partir dessa posição a nota fica no mínimo (1.0)
 PROTECAO_CLAIM = 10   # segundos em que só quem deu o roll pode pegar (0 desliga)
+MIN_COOLDOWN_CLAIM = 30 * 60  # nem com todas as medalhas o cooldown do claim fica abaixo disso
 MAX_AVISOS = 50       # máximo de pessoas marcadas pela wishlist num roll (limite de texto do Discord)
 
 # Estilo Mudae: o sorteio é UNIFORME. Toda personagem do catálogo tem a mesma chance
@@ -64,14 +66,76 @@ def raridade_por_rank(rank: int) -> dict:
     return RARIDADES[-1]
 
 
+def _texto_duracao(segundos: int) -> str:
+    """7200 -> '2 h', 4200 -> '1 h 10 min', 1800 -> '30 min'."""
+    h, resto = divmod(int(segundos), 3600)
+    m = resto // 60
+    if h and m:
+        return f"{h} h {m} min"
+    return f"{h} h" if h else f"{m} min"
+
+
 def cortar(texto: str, limite: int) -> str:
     return texto if len(texto) <= limite else texto[: limite - 1] + "…"
 
 
 # ---------- Sorteio (a partir do banco) ----------
-async def buscar_waifu(guild_id: int):
-    """Sorteia uma personagem qualquer do catálogo, todas com a mesma chance. Retorna um dict ou None."""
-    p = await banco.sortear_personagem(guild_id)
+_total_cache = [0, 0.0]  # [tamanho do catálogo ranqueado, quando foi lido]
+
+
+async def _total_catalogo() -> int:
+    """Tamanho do catálogo ranqueado (guardado por 10 min pra não consultar a cada roll)."""
+    agora = time.monotonic()
+    if not _total_cache[0] or agora - _total_cache[1] > 600:
+        _total_cache[0] = await banco.total_ranqueado()
+        _total_cache[1] = agora
+    return _total_cache[0]
+
+
+async def _sortear_faixa(guild_id: int, mult: dict) -> dict | None:
+    """Sorteio uniforme do catálogo. Com medalhas de raridade, escolhe primeiro a faixa
+    (peso = quantidade de personagens x multiplicador) e depois uma personagem dentro dela.
+    Sem bônus, isso dá exatamente o mesmo resultado do sorteio uniforme."""
+    if all(abs(v - 1.0) < 1e-9 for v in mult.values()):
+        return await banco.sortear_personagem(guild_id)
+    total = await _total_catalogo()
+    if not total:
+        return await banco.sortear_personagem(guild_id)
+    faixas = []
+    for r in RARIDADES:
+        ini, fim = r["ranks"]
+        fim = min(fim or total, total)
+        if ini > fim:
+            continue
+        faixas.append((ini, fim, (fim - ini + 1) * mult.get(r["nome"], 1.0)))
+    ini, fim, _ = random.choices(faixas, weights=[f[2] for f in faixas], k=1)[0]
+    return await banco.sortear_personagem(guild_id, ini, fim)
+
+
+async def buscar_waifu(guild_id: int, user_id: int | None = None, bonus: "medalhas.Bonus | None" = None):
+    """Sorteia uma personagem. Retorna um dict ou None.
+
+    Sem medalhas, todas têm a mesma chance. Com elas, nesta ordem:
+      1. roll garantido armado ($garantir, Bênção Divina): wishlist ou obra escolhida;
+      2. chance de vir da wishlist (Ouro do Leprechaun);
+      3. sorteio com as raridades melhoradas (Bronze e Fortuna Celestial).
+    O dict traz "origem": "busca", "wishlist" ou None."""
+    p = None
+    origem = None
+    if user_id is not None and bonus is not None:
+        alvo = await banco.busca_alvo_armado(guild_id, user_id) if bonus.busca_usos else None
+        if alvo == "wishlist":
+            p = await banco.sortear_da_wishlist(guild_id, user_id)
+        elif alvo and alvo.startswith("serie:"):
+            p = await banco.sortear_da_serie(guild_id, alvo[len("serie:"):])
+        if p is not None:
+            origem = "busca"
+        elif bonus.wish_chance and random.random() * 100 < bonus.wish_chance:
+            p = await banco.sortear_da_wishlist(guild_id, user_id)
+            if p is not None:
+                origem = "wishlist"
+    if p is None:
+        p = await _sortear_faixa(guild_id, bonus.mult_raridade if bonus else {})
     if p is None:
         return None
     raridade = raridade_por_rank(p["rank"])
@@ -87,6 +151,7 @@ async def buscar_waifu(guild_id: int):
         "raridade": raridade,
         "owner_id": p["owner_id"],
         "desejada_por": p["desejada_por"],
+        "origem": origem,
     }
 
 
@@ -142,10 +207,15 @@ class ClaimView(discord.ui.View):
             )
             return
 
-        # Limite de 1 waifu por hora (conferido junto com a gravação)
-        resultado = await banco.registrar_claim(interaction.guild_id, interaction.user.id, self.waifu)
+        # Cooldown do claim (2 h, menos a medalha de prata) conferido junto com a gravação.
+        # Se estiver em espera e tiver claim extra (Tesouro Esmeralda), gasta um.
+        b = await medalhas.bonus_de(interaction.guild_id, interaction.user.id)
+        cooldown = max(MIN_COOLDOWN_CLAIM, banco.COOLDOWN_CLAIM - b.claim_reducao)
+        resultado = await banco.registrar_claim(
+            interaction.guild_id, interaction.user.id, self.waifu, cooldown, b.claims_extra
+        )
         if resultado == "espera":
-            liberado_em = await banco.proximo_claim(interaction.guild_id, interaction.user.id)
+            liberado_em = await banco.proximo_claim(interaction.guild_id, interaction.user.id, cooldown)
             await interaction.response.send_message(
                 f"⏳ Você já pegou uma waifu há pouco! Poderá pegar outra <t:{liberado_em}:R>.",
                 ephemeral=True,
@@ -157,7 +227,8 @@ class ClaimView(discord.ui.View):
 
         embed = interaction.message.embeds[0]
         embed.color = discord.Color.gold()
-        embed.set_footer(text=f"💖 Reivindicada por {interaction.user.display_name}")
+        extra = " (claim extra 💚)" if resultado == "ok_extra" else ""
+        embed.set_footer(text=f"💖 Reivindicada por {interaction.user.display_name}{extra}")
         button.disabled = True
         await interaction.response.edit_message(embed=embed, view=self)
         self.stop()
@@ -184,7 +255,9 @@ class Waifus(commands.Cog):
     @commands.guild_only()
     async def rolar(self, ctx: commands.Context):
         """Sorteia uma waifu (limite de 10 rolls por hora)."""
-        waifu = await buscar_waifu(ctx.guild.id)
+        bonus = await medalhas.bonus_de(ctx.guild.id, ctx.author.id)
+        maximo = banco.MAX_ROLLS + bonus.rolls_extra
+        waifu = await buscar_waifu(ctx.guild.id, ctx.author.id, bonus)
 
         if waifu is None:
             if await banco.total_ranqueado() == 0:
@@ -198,18 +271,24 @@ class Waifus(commands.Cog):
             return
 
         # Só gasta o roll depois que a busca deu certo
-        ok, restantes, reseta_em = await banco.usar_roll(ctx.guild.id, ctx.author.id)
+        ok, restantes, reseta_em = await banco.usar_roll(ctx.guild.id, ctx.author.id, maximo)
         if not ok:
-            texto = f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
+            texto = f"🎲 Você já usou seus {maximo} rolls! Novos rolls <t:{reseta_em}:R>."
             recargas = await banco.recargas(ctx.guild.id, ctx.author.id)
             if recargas:
-                texto += (f"\n🔄 Ou use `{ctx.clean_prefix}rolls` pra voltar aos {banco.MAX_ROLLS} agora "
+                texto += (f"\n🔄 Ou use `{ctx.clean_prefix}rolls` pra voltar aos {maximo} agora "
                           f"(você tem **{recargas}** recarga(s)).")
             await ctx.send(texto)
             return
 
+        if waifu["origem"] == "busca":
+            await banco.limpar_busca(ctx.guild.id, ctx.author.id)  # o roll garantido foi usado
         embed = montar_embed(waifu, banco.emoji_moeda(ctx.guild.id))
-        info_rolls = f"Rolls restantes: {restantes}/{banco.MAX_ROLLS}"
+        info_rolls = f"Rolls restantes: {restantes}/{maximo}"
+        if waifu["origem"] == "busca":
+            info_rolls += " • 🔮 Roll garantido"
+        elif waifu["origem"] == "wishlist":
+            info_rolls += " • 💫 Sorte da wishlist"
         aviso = aviso_wishlist(waifu)
 
         dono_id = waifu["owner_id"]
@@ -221,7 +300,8 @@ class Waifus(commands.Cog):
             await ctx.send(content=aviso, embed=embed, allowed_mentions=SO_USUARIOS)
             return
 
-        rodape = f"{info_rolls} • 1 claim por hora"
+        cooldown = max(MIN_COOLDOWN_CLAIM, banco.COOLDOWN_CLAIM - bonus.claim_reducao)
+        rodape = f"{info_rolls} • 1 claim a cada {_texto_duracao(cooldown)}"
         if PROTECAO_CLAIM:
             rodape += f"\n🛡️ Só {ctx.author.display_name} pode pegar nos primeiros {PROTECAO_CLAIM} s"
         embed.set_footer(text=rodape)

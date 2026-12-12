@@ -2,13 +2,13 @@
 import discord
 from discord.ext import commands
 
-from . import banco
+from . import banco, medalhas
 from .catalogo import linha_resumo
 from .paginas import enviar_paginado, montar_paginas
 from .util import separar_nome_serie
 from .waifus import cortar
 
-MAX_WISHLIST = 20  # tamanho máximo da wishlist de cada jogador
+MAX_WISHLIST = 5  # vagas da wishlist sem medalha (o Ouro do Leprechaun aumenta; veja medalhas.py)
 POR_PAGINA = 10
 
 
@@ -28,6 +28,12 @@ async def escolher(ctx: commands.Context, achadas: list[dict], nome: str) -> dic
         allowed_mentions=discord.AllowedMentions.none(),
     )
     return None
+
+
+async def limite_wishlist(guild_id: int, user_id: int) -> int:
+    """Vagas da wishlist do jogador: o básico mais as das medalhas."""
+    b = await medalhas.bonus_de(guild_id, user_id)
+    return MAX_WISHLIST + b.wish_vagas
 
 
 class Wishlist(commands.Cog):
@@ -53,12 +59,14 @@ class Wishlist(commands.Cog):
         if p is None:
             return
 
-        resultado = await banco.adicionar_wish(ctx.guild.id, ctx.author.id, p["id"], MAX_WISHLIST)
+        limite = await limite_wishlist(ctx.guild.id, ctx.author.id)
+        resultado = await banco.adicionar_wish(ctx.guild.id, ctx.author.id, p["id"], limite)
         if resultado == "ja_tem":
             await ctx.send(f"**{p['name']}** já está na sua wishlist.")
         elif resultado == "cheia":
             await ctx.send(
-                f"Sua wishlist está cheia ({MAX_WISHLIST}). Tire alguém com `{ctx.clean_prefix}unwish <nome>`."
+                f"Sua wishlist está cheia ({limite}). Tire alguém com `{ctx.clean_prefix}unwish <nome>` "
+                f"ou ganhe mais vagas com a medalha **{medalhas.POR_ID['ouro']['nome']}** (`{ctx.clean_prefix}medalhas`)."
             )
         else:
             await ctx.send(
@@ -100,11 +108,12 @@ class Wishlist(commands.Cog):
             return
 
         emoji = banco.emoji_moeda(ctx.guild.id)
+        limite = await limite_wishlist(ctx.guild.id, membro.id)
         itens = [linha_resumo(p, ctx.guild, emoji) for p in personagens]
 
         def criar_embed(texto: str, pagina: int, total_paginas: int) -> discord.Embed:
             embed = discord.Embed(
-                title=f"💫 Wishlist de {membro.display_name} ({len(personagens)}/{MAX_WISHLIST})",
+                title=f"💫 Wishlist de {membro.display_name} ({len(personagens)}/{limite})",
                 description=texto,
                 color=discord.Color.purple(),
             )
