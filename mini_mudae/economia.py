@@ -4,19 +4,21 @@ import discord
 from discord.ext import commands
 
 from . import banco
+from .util import emoji_valido, id_emoji_custom
 
 
 class Economia(commands.Cog):
-    """Esmeraldas: saldo e venda de waifus."""
+    """Ouro: saldo, venda de waifus e emoji da moeda."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
-    @commands.command(name="saldo", aliases=["esmeraldas", "perfil"])
+    @commands.command(name="saldo", aliases=["ouro", "esmeraldas", "perfil"])
     @commands.guild_only()
     async def saldo(self, ctx: commands.Context):
-        """Mostra suas esmeraldas, sua coleção e quando pode pegar outra waifu."""
-        esmeraldas = await banco.saldo(ctx.guild.id, ctx.author.id)
+        """Mostra seu ouro, sua coleção e quando pode pegar outra waifu."""
+        ouro = await banco.saldo(ctx.guild.id, ctx.author.id)
+        emoji = banco.emoji_moeda(ctx.guild.id)
         qtd, total = await banco.resumo(ctx.guild.id, ctx.author.id)
         liberado_em = await banco.proximo_claim(ctx.guild.id, ctx.author.id)
 
@@ -26,7 +28,7 @@ class Economia(commands.Cog):
             status = f"⏳ <t:{liberado_em}:R>"
 
         embed = discord.Embed(title=f"Perfil de {ctx.author.display_name}", color=discord.Color.green())
-        embed.add_field(name="Esmeraldas", value=f"{banco.EMOJI_ESMERALDA} {esmeraldas}", inline=True)
+        embed.add_field(name="Ouro", value=f"{emoji} {ouro}", inline=True)
         embed.add_field(name="Waifus", value=f"{qtd} (valor total: {total})", inline=True)
         embed.add_field(name="Próximo claim", value=status, inline=False)
         await ctx.send(embed=embed)
@@ -54,10 +56,51 @@ class Economia(commands.Cog):
         character_id, nome_waifu, _ = achadas[0]
         valor = await banco.vender_waifu(ctx.guild.id, ctx.author.id, character_id)
         novo_saldo = await banco.saldo(ctx.guild.id, ctx.author.id)
+        emoji = banco.emoji_moeda(ctx.guild.id)
         await ctx.send(
-            f"💰 Você vendeu **{nome_waifu}** por {banco.EMOJI_ESMERALDA} **{valor}** esmeraldas. "
+            f"💰 Você vendeu **{nome_waifu}** por {emoji} **{valor}** de ouro. "
             f"Saldo: **{novo_saldo}**."
         )
+
+    @commands.command(name="emoji", aliases=["emojiouro"])
+    @commands.guild_only()
+    async def emoji(self, ctx: commands.Context, valor: str = None):
+        """Mostra ou troca o emoji do ouro neste servidor. Uso: emoji [<emoji> | padrao]"""
+        atual = banco.emoji_moeda(ctx.guild.id)
+        if valor is None:
+            await ctx.send(
+                f"O emoji do ouro aqui é {atual}\n"
+                f"Quem tem *Gerenciar Servidor* pode trocar com `{ctx.clean_prefix}emoji <emoji>` "
+                f"ou voltar ao padrão com `{ctx.clean_prefix}emoji padrao`."
+            )
+            return
+
+        if not ctx.author.guild_permissions.manage_guild:
+            await ctx.send("Só quem tem a permissão *Gerenciar Servidor* pode trocar o emoji do ouro.")
+            return
+
+        if valor.casefold() in ("padrao", "padrão", "reset"):
+            await banco.definir_emoji(ctx.guild.id, None)
+            await ctx.send(f"✅ Emoji do ouro voltou ao padrão: {banco.emoji_moeda(ctx.guild.id)}")
+            return
+
+        if not emoji_valido(valor):
+            await ctx.send(
+                "Não entendi esse emoji 🤔 Mande um emoji (ex.: 🪙) ou um emoji personalizado "
+                "do servidor (ex.: `<:ouro:123456789012345678>`)."
+            )
+            return
+
+        # Emoji personalizado só aparece se o bot o enxergar (ele precisa estar num servidor com o emoji)
+        id_custom = id_emoji_custom(valor)
+        if id_custom is not None and self.bot.get_emoji(id_custom) is None:
+            await ctx.send(
+                "Eu não consigo usar esse emoji: ele precisa estar em um servidor onde eu também estou."
+            )
+            return
+
+        await banco.definir_emoji(ctx.guild.id, valor.strip())
+        await ctx.send(f"✅ Emoji do ouro atualizado: {valor.strip()}")
 
 
 async def setup(bot: commands.Bot):

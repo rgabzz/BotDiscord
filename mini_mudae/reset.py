@@ -54,11 +54,11 @@ class Reset(commands.Cog):
     @commands.guild_only()
     @commands.has_permissions(administrator=True)
     async def resetar(self, ctx: commands.Context):
-        """Apaga waifus, esmeraldas e tempos de espera de TODOS os jogadores do servidor."""
+        """Apaga waifus, ouro e tempos de espera de TODOS os jogadores do servidor."""
         waifus, jogadores = await banco.contagem_servidor(ctx.guild.id)
         view = ConfirmarReset(ctx.author.id, ctx.guild.id)
         view.message = await ctx.send(
-            f"⚠️ **Atenção!** Isso vai apagar **{waifus}** waifus e as esmeraldas e o tempo de espera "
+            f"⚠️ **Atenção!** Isso vai apagar **{waifus}** waifus e o ouro e o tempo de espera "
             f"de **{jogadores}** jogadores deste servidor. **Não dá pra desfazer.** Quer continuar?",
             view=view,
         )

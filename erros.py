@@ -16,7 +16,7 @@ class Erros(commands.Cog):
 
         if isinstance(error, commands.MissingRequiredArgument):
             await ctx.send(
-                f"Faltou algo! Uso: `{ctx.clean_prefix}{ctx.command.name} {ctx.command.signature}`"
+                f"Faltou algo! Uso: `{ctx.clean_prefix}{ctx.command.qualified_name} {ctx.command.signature}`"
             )
         elif isinstance(error, commands.MemberNotFound):
             await ctx.send("Não achei esse membro.")

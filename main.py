@@ -21,6 +21,8 @@ EXTENSOES = [
     "outras_funcoes.enquetes",
     "mod.moderacao",
     "mini_mudae.waifus",
+    "mini_mudae.harem",
+    "mini_mudae.catalogo",
     "mini_mudae.economia",
     "mini_mudae.reset",
     "mini_mudae.tempo",

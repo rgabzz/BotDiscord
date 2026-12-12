@@ -25,11 +25,20 @@ RARIDADES = [
 
 def calcular_nota_valor(rank: int):
     """Quanto mais popular no AniList (rank menor), maior a nota e o valor.
-    Nota vai de 1.0 a 10.0 e o valor de 10 a 1000 esmeraldas."""
+    Nota vai de 1.0 a 10.0 e o valor de 10 a 1000 de ouro."""
     posicao = min(max(rank - 1, 0) / (NOTA_RANK_MAX - 1), 1)  # 0 = mais popular, 1 = menos popular
     nota = round(10 - 9 * posicao ** 0.75, 1)
     valor = round(nota ** 2) * 10
     return nota, valor
+
+
+def raridade_por_rank(rank: int) -> dict:
+    """Raridade (da lista RARIDADES) correspondente à posição no ranking."""
+    for r in RARIDADES:
+        ini, fim = r["ranks"]
+        if rank >= ini and (fim is None or rank <= fim):
+            return r
+    return RARIDADES[-1]
 
 
 def cortar(texto: str, limite: int) -> str:
@@ -61,7 +70,7 @@ async def buscar_waifu():
     }
 
 
-def montar_embed(w: dict) -> discord.Embed:
+def montar_embed(w: dict, emoji: str) -> discord.Embed:
     r = w["raridade"]
     embed = discord.Embed(
         title=w["name"],
@@ -70,7 +79,7 @@ def montar_embed(w: dict) -> discord.Embed:
     )
     embed.add_field(name="Raridade", value=f"{r['emoji']} {r['nome']}", inline=True)
     embed.add_field(name="Nota", value=f"⭐ {w['nota']}/10", inline=True)
-    embed.add_field(name="Valor", value=f"{banco.EMOJI_ESMERALDA} {w['valor']} esmeraldas", inline=True)
+    embed.add_field(name="Valor", value=f"{emoji} {w['valor']} ouro", inline=True)
     embed.set_image(url=w["image"])
     return embed
 
@@ -116,7 +125,7 @@ class ClaimView(discord.ui.View):
 
 # ---------- Cog ----------
 class Waifus(commands.Cog):
-    """Sistema de waifus: sortear, reivindicar e ver coleção."""
+    """Sistema de waifus: sortear e reivindicar (a coleção está em harem.py)."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -151,7 +160,7 @@ class Waifus(commands.Cog):
             )
             return
 
-        embed = montar_embed(waifu)
+        embed = montar_embed(waifu, banco.emoji_moeda(ctx.guild.id))
         info_rolls = f"Rolls restantes: {restantes}/{banco.MAX_ROLLS}"
 
         dono_id = await banco.dono_da_waifu(ctx.guild.id, waifu["id"])
@@ -166,39 +175,6 @@ class Waifus(commands.Cog):
         embed.set_footer(text=f"{info_rolls} • 1 claim por hora")
         view = ClaimView(waifu)
         view.message = await ctx.send(embed=embed, view=view)
-
-    @commands.command(name="colecao", aliases=["harem", "mm"])
-    @commands.guild_only()
-    async def colecao(self, ctx: commands.Context, membro: discord.Member = None):
-        """Mostra a coleção de waifus. Uso: colecao [@membro]"""
-        membro = membro or ctx.author
-        linhas = await banco.lista_colecao(ctx.guild.id, membro.id)
-
-        if not linhas:
-            await ctx.send(f"{membro.display_name} ainda não tem nenhuma waifu.")
-            return
-
-        total = sum(l[3] for l in linhas)
-        texto = f"{banco.EMOJI_ESMERALDA} Valor total: **{total}** esmeraldas\n\n"
-        mostradas = 0
-        for nome, serie, nota, valor in linhas:
-            linha = (
-                f"**{cortar(nome, 40)}** — {cortar(serie, 40)} "
-                f"• ⭐ {nota} • {banco.EMOJI_ESMERALDA} {valor}\n"
-            )
-            if len(texto) + len(linha) > 3900:
-                break
-            texto += linha
-            mostradas += 1
-        if mostradas < len(linhas):
-            texto += f"... e mais {len(linhas) - mostradas}"
-
-        embed = discord.Embed(
-            title=f"Coleção de {membro.display_name} ({len(linhas)})",
-            description=texto,
-            color=discord.Color.pink(),
-        )
-        await ctx.send(embed=embed)
 
 
 async def setup(bot: commands.Bot):

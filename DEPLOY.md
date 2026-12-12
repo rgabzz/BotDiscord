@@ -1,7 +1,7 @@
 # Deploy: Render + Neon (com TODAS as waifus do AniList)
 
 ## Como funciona agora
-- **Neon** guarda tudo: o catálogo de personagens (importado do AniList) e o progresso do jogo (waifus, esmeraldas, rolls).
+- **Neon** guarda tudo: o catálogo de personagens (importado do AniList) e o progresso do jogo (waifus, ouro, rolls, perfil dos harens).
 - **O bot não chama mais o AniList a cada `$w`.** Ele sorteia direto do catálogo no banco (mais rápido e sem risco de limite de requisições).
 - **Render** só roda o `main.py`.
 
@@ -57,6 +57,13 @@ python main.py
 | **Web Service grátis** | Grátis | Dorme após 15 min sem requisições HTTP (o bot cai). Dá pra segurar acordado com um monitor externo (UptimeRobot) chamando `https://SEU-APP.onrender.com/health` a cada 5 min. Funciona, mas é gambiarra e não é garantido. |
 
 O `main.py` sobe o endpoint `/health` automaticamente quando existe a variável `PORT` (o que acontece no Web Service). No Worker ele não sobe nada.
+
+## Busca rápida (`$buscar` e `$serie`) e perfil do harem
+Na primeira vez que o bot sobe, ele cria sozinho as colunas novas do perfil (`jogadores.harem_*`), a tabela `config_servidor` (emoji por servidor) e, se o banco permitir, a extensão `pg_trgm` com os índices de busca em `personagens` (a criação dos índices pode levar alguns segundos). O Neon permite `pg_trgm`. Se a extensão não puder ser criada, o bot avisa no log e as buscas continuam funcionando, só sem o índice e sem a busca por semelhança (erros de digitação).
+Se preferir rodar na mão, o mesmo está em `migracao_harem_busca.sql`.
+
+## Emoji do ouro
+Suba `assets/ouro_leprechaun.png` como emoji do seu servidor (nome `ouro`), pegue o ID digitando `\:ouro:` no chat e use `$emoji <:ouro:ID>`. Pra valer em todos os servidores por padrão, coloque o mesmo valor em `EMOJI_OURO` (no `.env` e no painel do Render).
 
 ## Problemas comuns
 - **"Não consegui buscar uma waifu"**: o catálogo está vazio ou sem ranking. Rode o passo 2 (ou `--so-rank`).

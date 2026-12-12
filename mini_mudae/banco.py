@@ -11,12 +11,18 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import asyncpg
 
+from .util import escapar_like, tokens_busca
+
 COOLDOWN_CLAIM = 60 * 60  # 1 waifu por hora (em segundos)
 MAX_ROLLS = 10            # rolls por janela
 JANELA_ROLLS = 60 * 60    # a janela de rolls dura 1 hora
-EMOJI_ESMERALDA = "💚"    # troque por um emoji personalizado se quiser
+# Emoji da moeda (ouro de leprechaun). Padrão do bot: variável EMOJI_OURO no .env
+# (ex.: <:ouro:123456789012345678>). Cada servidor pode trocar o seu com `$emoji`.
+EMOJI_PADRAO = os.getenv("EMOJI_OURO", "🪙")
 
 _pool: asyncpg.Pool | None = None
+_emojis: dict[int, str] = {}   # emoji configurado por servidor (cache em memória)
+_trgm = False                  # True se a extensão pg_trgm está ativa (busca por semelhança)
 
 # Erros de conexão que valem uma nova tentativa (o Neon suspende o compute
 # quando fica ocioso e derruba conexões antigas do pool).
@@ -38,6 +44,7 @@ CREATE TABLE IF NOT EXISTS personagens (
     rank      INTEGER                        -- 1 = mais favoritada; preenchido por importar_anilist.py
 );
 CREATE INDEX IF NOT EXISTS personagens_rank_idx ON personagens (rank);
+CREATE INDEX IF NOT EXISTS personagens_series_idx ON personagens (series);
 
 CREATE TABLE IF NOT EXISTS waifus (
     guild_id     BIGINT  NOT NULL,
@@ -61,12 +68,33 @@ CREATE TABLE IF NOT EXISTS jogadores (
     rolls_inicio BIGINT  NOT NULL DEFAULT 0,
     PRIMARY KEY (guild_id, user_id)
 );
+-- Perfil do harem ($harem nome/cor/descricao/foto)
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_nome      TEXT;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_descricao TEXT;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_cor       INTEGER;
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_favorita  INTEGER;  -- character_id da waifu da foto
+
+-- Emoji da moeda por servidor ($emoji)
+CREATE TABLE IF NOT EXISTS config_servidor (
+    guild_id BIGINT PRIMARY KEY,
+    emoji    TEXT   NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS meta (
     chave TEXT PRIMARY KEY,
     valor TEXT NOT NULL
 );
 """
+
+# Busca rápida por nome/obra ($buscar, $serie). Fica separado do SCHEMA porque criar
+# extensão exige permissão; se falhar, a busca continua funcionando (só mais devagar).
+SCHEMA_TRGM = """
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS personagens_name_trgm_idx   ON personagens USING gin (name   gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS personagens_series_trgm_idx ON personagens USING gin (series gin_trgm_ops);
+"""
+
+CAMPOS_PERFIL = ("harem_nome", "harem_descricao", "harem_cor", "harem_favorita")
 
 
 # ---------- Conexão ----------
@@ -106,13 +134,21 @@ async def criar_pool(url: str, **kwargs) -> asyncpg.Pool:
 
 
 async def conectar(url: str | None = None):
-    global _pool
+    global _pool, _trgm
     url = url or os.getenv("DATABASE_URL")
     if not url:
         raise SystemExit("Defina DATABASE_URL (string de conexão do Neon).")
     _pool = await criar_pool(url)
     async with _pool.acquire() as con:
         await con.execute(SCHEMA)
+        try:
+            # a 1ª criação dos índices pode passar dos 30 s do command_timeout do pool
+            await con.execute(SCHEMA_TRGM, timeout=600)
+            _trgm = True
+        except (asyncpg.PostgresError, asyncio.TimeoutError) as e:
+            _trgm = False
+            print(f"AVISO: pg_trgm indisponível ({e}). $buscar e $serie funcionam, só sem índice/semelhança.")
+    await carregar_emojis()
 
 
 async def fechar():
@@ -264,6 +300,11 @@ async def vender_waifu(guild_id: int, user_id: int, character_id: int):
                 if valor is None:
                     return None
                 await con.execute(
+                    "UPDATE jogadores SET harem_favorita = NULL "
+                    "WHERE guild_id = $1 AND user_id = $2 AND harem_favorita = $3",
+                    guild_id, user_id, character_id,
+                )
+                await con.execute(
                     """
                     INSERT INTO jogadores (guild_id, user_id, esmeraldas) VALUES ($1, $2, $3)
                     ON CONFLICT (guild_id, user_id) DO UPDATE SET esmeraldas = jogadores.esmeraldas + excluded.esmeraldas
@@ -322,13 +363,192 @@ async def usar_roll(guild_id: int, user_id: int):
     return await _com_retry(op)
 
 
-# ---------- Esmeraldas ----------
+# ---------- Ouro (a coluna do banco continua se chamando "esmeraldas") ----------
 async def saldo(guild_id: int, user_id: int) -> int:
     valor = await _fetchval(
         "SELECT esmeraldas FROM jogadores WHERE guild_id = $1 AND user_id = $2",
         guild_id, user_id,
     )
     return valor or 0
+
+
+# ---------- Emoji da moeda (ouro) ----------
+def emoji_moeda(guild_id: int | None = None) -> str:
+    """Emoji do ouro neste servidor (o do `$emoji`, ou o padrão do bot)."""
+    return _emojis.get(guild_id, EMOJI_PADRAO)
+
+
+async def carregar_emojis():
+    rows = await _fetch("SELECT guild_id, emoji FROM config_servidor")
+    _emojis.clear()
+    _emojis.update({r["guild_id"]: r["emoji"] for r in rows})
+
+
+async def definir_emoji(guild_id: int, emoji: str | None):
+    """Define o emoji do ouro do servidor. `None` volta ao padrão."""
+    if emoji is None:
+        await _fetch("DELETE FROM config_servidor WHERE guild_id = $1", guild_id)
+        _emojis.pop(guild_id, None)
+        return
+    await _fetch(
+        """
+        INSERT INTO config_servidor (guild_id, emoji) VALUES ($1, $2)
+        ON CONFLICT (guild_id) DO UPDATE SET emoji = excluded.emoji
+        """,
+        guild_id, emoji,
+    )
+    _emojis[guild_id] = emoji
+
+
+# ---------- Perfil do harem ----------
+async def perfil_harem(guild_id: int, user_id: int) -> dict:
+    """Nome, descrição, cor e waifu favorita (foto) do harem. Campos vazios vêm como None."""
+    row = await _fetchrow(
+        """
+        SELECT j.harem_nome, j.harem_descricao, j.harem_cor, w.name AS fav_nome, w.image AS fav_imagem
+        FROM jogadores j
+        LEFT JOIN waifus w ON w.guild_id = j.guild_id
+                          AND w.character_id = j.harem_favorita
+                          AND w.owner_id = j.user_id
+        WHERE j.guild_id = $1 AND j.user_id = $2
+        """,
+        guild_id, user_id,
+    )
+    if not row:
+        return {"nome": None, "descricao": None, "cor": None, "fav_nome": None, "fav_imagem": None}
+    return {
+        "nome": row["harem_nome"],
+        "descricao": row["harem_descricao"],
+        "cor": row["harem_cor"],
+        "fav_nome": row["fav_nome"],
+        "fav_imagem": row["fav_imagem"],
+    }
+
+
+async def definir_perfil(guild_id: int, user_id: int, campo: str, valor):
+    """Grava um campo do perfil (harem_nome, harem_descricao, harem_cor ou harem_favorita)."""
+    if campo not in CAMPOS_PERFIL:  # o nome da coluna entra no SQL, então só aceita a lista fixa
+        raise ValueError(f"campo de perfil inválido: {campo}")
+    await _fetch(
+        f"""
+        INSERT INTO jogadores (guild_id, user_id, {campo}) VALUES ($1, $2, $3)
+        ON CONFLICT (guild_id, user_id) DO UPDATE SET {campo} = excluded.{campo}
+        """,
+        guild_id, user_id, valor,
+    )
+
+
+async def limpar_perfil(guild_id: int, user_id: int):
+    await _fetch(
+        "UPDATE jogadores SET harem_nome = NULL, harem_descricao = NULL, harem_cor = NULL, "
+        "harem_favorita = NULL WHERE guild_id = $1 AND user_id = $2",
+        guild_id, user_id,
+    )
+
+
+async def ficha_waifu(guild_id: int, user_id: int, character_id: int):
+    """Dados completos de uma waifu do jogador (com rank e favoritos do catálogo), ou None."""
+    row = await _fetchrow(
+        """
+        SELECT w.character_id, w.name, w.series, w.image, w.nota, w.valor, p.rank, p.favoritos
+        FROM waifus w
+        LEFT JOIN personagens p ON p.id = w.character_id
+        WHERE w.guild_id = $1 AND w.character_id = $2 AND w.owner_id = $3
+        """,
+        guild_id, character_id, user_id,
+    )
+    return dict(row) if row else None
+
+
+# ---------- Busca no catálogo ($buscar, $serie) ----------
+_COLS_PERSONAGEM = "p.id, p.name, p.series, p.image, p.favoritos, p.rank, w.owner_id"
+_JOIN_DONO = "LEFT JOIN waifus w ON w.guild_id = $1 AND w.character_id = p.id"
+
+
+def _condicoes(coluna: str, texto: str, params: list) -> list[str]:
+    """Uma condição ILIKE por palavra (todas precisam aparecer, em qualquer ordem)."""
+    condicoes = []
+    for t in tokens_busca(texto):
+        params.append(f"%{escapar_like(t)}%")
+        condicoes.append(f"{coluna} ILIKE ${len(params)}")
+    return condicoes
+
+
+async def buscar_catalogo(guild_id: int, nome: str, serie: str | None = None, limite: int = 10):
+    """Procura personagens no catálogo pelo nome (e, opcionalmente, pela obra).
+
+    Cada resultado traz o dono no servidor (`owner_id`, None = livre). Retorna
+    (lista de até `limite` resultados, se existem mais que isso)."""
+    params: list = [guild_id, nome]  # $1 = servidor, $2 = nome digitado (pra priorizar o nome exato)
+    cond = _condicoes("p.name", nome, params)
+    if serie:
+        cond += _condicoes("p.series", serie, params)
+    rows = await _fetch(
+        f"""
+        SELECT {_COLS_PERSONAGEM} FROM personagens p {_JOIN_DONO}
+        WHERE {" AND ".join(cond)}
+        ORDER BY (lower(p.name) = lower($2)) DESC, p.rank NULLS LAST, p.id
+        LIMIT {limite + 1}
+        """,
+        *params,
+    )
+
+    if not rows and _trgm:  # nada literal: tenta por semelhança (erros de digitação)
+        params = [guild_id, nome]
+        cond = ["p.name % $2"]
+        if serie:
+            cond += _condicoes("p.series", serie, params)
+        rows = await _fetch(
+            f"""
+            SELECT {_COLS_PERSONAGEM} FROM personagens p {_JOIN_DONO}
+            WHERE {" AND ".join(cond)}
+            ORDER BY similarity(p.name, $2) DESC, p.rank NULLS LAST, p.id
+            LIMIT {limite + 1}
+            """,
+            *params,
+        )
+    return [dict(r) for r in rows[:limite]], len(rows) > limite
+
+
+async def buscar_series(termo: str, limite: int = 6):
+    """Obras cujo nome combina com o termo. Retorna ([(obra, qtd de personagens)], se há mais)."""
+    params: list = [termo]
+    cond = _condicoes("series", termo, params)
+    rows = await _fetch(
+        f"""
+        SELECT series, COUNT(*) AS qtd FROM personagens
+        WHERE {" AND ".join(cond)}
+        GROUP BY series
+        ORDER BY (lower(series) = lower($1)) DESC, qtd DESC, series
+        LIMIT {limite + 1}
+        """,
+        *params,
+    )
+    if not rows and _trgm:
+        rows = await _fetch(
+            f"""
+            SELECT series, COUNT(*) AS qtd FROM personagens
+            WHERE series % $1
+            GROUP BY series
+            ORDER BY similarity(series, $1) DESC, qtd DESC
+            LIMIT {limite + 1}
+            """,
+            termo,
+        )
+    return [(r["series"], r["qtd"]) for r in rows[:limite]], len(rows) > limite
+
+
+async def personagens_da_serie(guild_id: int, serie: str):
+    """Todas as personagens de uma obra (nome exato da obra), da mais à menos popular, com o dono."""
+    rows = await _fetch(
+        f"""
+        SELECT {_COLS_PERSONAGEM} FROM personagens p {_JOIN_DONO}
+        WHERE p.series = $2
+        ORDER BY p.rank NULLS LAST, p.name
+        """,
+        guild_id, serie,
+    )
+    return [dict(r) for r in rows]
 
 
 # ---------- Reset ----------
@@ -340,7 +560,7 @@ async def contagem_servidor(guild_id: int):
 
 
 async def resetar_servidor(guild_id: int):
-    """Apaga waifus, esmeraldas e tempos de espera de todos os jogadores do servidor."""
+    """Apaga waifus, ouro e tempos de espera de todos os jogadores do servidor."""
     async def op(pool):
         async with pool.acquire() as con:
             async with con.transaction():
