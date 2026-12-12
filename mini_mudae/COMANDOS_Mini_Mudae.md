@@ -17,7 +17,7 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$buscar <nome>` | `$im`, `$busca`, `$procurar` | Procura uma personagem no catálogo e mostra rank, nota, valor e o dono no servidor (ou **livre**). Dá pra filtrar pela obra: `$buscar Rem \| Re:Zero`. |
 | `$serie <obra>` | `$ima`, `$obra` | Lista as personagens de uma obra (paginado), cada uma com rank, nota, valor e dono/livre. |
 | `$saldo` | `$k`, `$kakera`, `$ouro`, `$esmeraldas`, `$perfil` | Mostra seu ouro, sua coleção e quando pode pegar outra waifu. |
-| `$daily` | `$dk`, `$diario` | Pega ouro 1 vez a cada 24 horas: normalmente **100**, mas pode vir **125, 150, 200, 300, 500, 750 ou até 1000** (tabela abaixo). As medalhas melhoram as chances. |
+| `$daily` | `$dk`, `$diario` | Pega ouro 1 vez a cada 24 horas: normalmente **100**, mas pode vir **125, 150, 175, 200, 250, 300, 400, 500, 600, 750, 1000, 1500 ou até 2000** (tabela abaixo). As medalhas melhoram as chances. |
 | `$dar @membro <waifu>` | `$give`, `$presentear`, `$gift` | Dá uma waifu sua de presente. Aparece um cartão com botões **Confirmar / Cancelar** (só você confirma, 60 s). |
 | `$dar @membro ouro <quantia>` | | Dá ouro de presente, também com confirmação. |
 | `$trocar @membro <sua waifu> \| <waifu dele(a)>` | `$troca`, `$trade` | Propõe uma troca. A outra pessoa tem 60 s pra **Aceitar / Recusar** (você também pode cancelar). A troca só vale se as duas waifus ainda forem dos donos no momento do aceite. |
@@ -38,7 +38,7 @@ Prefixo: `$`. Todos funcionam só em servidores (não na DM do bot).
 | `$conquistas [@membro]` | `$achievements` | Conquistas do mini-mudae (não viram cargos). |
 | `$help [comando]` | `$ajuda`, `$comandos` | Lista todos os comandos. |
 | `$vender <nome>` | `$divorce`, `$sell` | Vende uma waifu sua pelo valor dela. Ela volta pro sorteio. |
-| `$loja` | `$shop`, `$lojinha` | Mostra a vitrine do servidor: **4 waifus livres** de raridades sorteadas, com preço. Troca a cada 6 h. Lendárias e Épicas são anunciadas no topo. |
+| `$loja` | `$shop`, `$lojinha` | Mostra a vitrine do servidor: **4 waifus livres** de raridades sorteadas, com preço. Troca a cada 3 h. Lendárias e Épicas são anunciadas no topo. |
 | `$comprar <número>` | `$buy` | Compra a waifu daquele número na vitrine (pede confirmação). **1 compra por jogador em cada vitrine.** Não gasta nem espera o claim. |
 | `$emoji [<emoji> \| padrao]` | `$emojiouro` | Mostra o emoji do ouro do servidor. Com a permissão *Gerenciar Servidor*, troca por outro (ex.: o emoji personalizado do ouro de leprechaun) ou volta ao padrão. |
 | `$resetar` | `$reset` | **Só administradores.** Apaga waifus, ouro, rolls, recargas, tempos de espera e o perfil do harem de todos do servidor (pede confirmação). |
@@ -61,7 +61,7 @@ A raridade não muda a chance, ela só define a cor e o emoji do cartão. Nota e
 O catálogo tem **todas as personagens femininas do AniList** (importadas com `importar_anilist.py`). A posição é o ranking por favoritos entre elas. As faixas ficam na lista `RARIDADES` do `waifus.py`.
 
 ## Loja
-A vitrine é a mesma pra todo mundo do servidor e quem comprar primeiro leva. Ela fica salva no banco, então reiniciar o bot não sorteia de novo. As trocas acontecem a cada 6 h (21h, 3h, 9h e 15h no horário de Brasília), e a vitrine nova é sorteada no primeiro `$loja` ou `$comprar` depois disso.
+A vitrine é a mesma pra todo mundo do servidor e quem comprar primeiro leva. Ela fica salva no banco, então reiniciar o bot não sorteia de novo. As trocas acontecem a cada 3 h (0h, 3h, 6h... 21h no horário de Brasília), e a vitrine nova é sorteada no primeiro `$loja` ou `$comprar` depois disso.
 
 | Raridade | Chance por espaço | Chance de ter ao menos 1 na vitrine | Preço | Faixa aproximada de preço |
 |---|---|---|---|---|
@@ -110,15 +110,15 @@ São **6 medalhas** com **5 níveis** cada, compradas com ouro (`$upar`). Os bô
 
 | # | Medalha | Efeitos (nível 1 → 5) |
 |---|---|---|
-| 1 | 🥉 Trevo de Bronze | +10% → +50% de chance de Rara, Épica e Lendária • +1 → +3 rolls por hora |
-| 2 | 🥈 Trevo de Prata | Claim 10 → 50 min mais rápido (de 2 h até 1 h 10) • +3 → +15 pontos de % nos prêmios do daily de 125 a 300 |
-| 3 | 🥇 Ouro do Leprechaun | 5% → 25% de chance do roll vir da wishlist • +2 → +10 vagas na wishlist |
-| 4 | 💚 Tesouro Esmeralda | 1 → 3 claims extras a cada 24 h (ignoram o cooldown) • +0,5 → +3 pontos de % nos prêmios do daily de 500 a 1000 |
-| 5 | 🔮 Fortuna Celestial | `$renovar` reinicia rolls e claim (espera de 24 h → 8 h) • +10% → +60% de chance de Lendária |
+| 1 | 🥉 Trevo de Bronze | +3% → +15% de chance de Rara, Épica e Lendária • +1 roll por hora no nível 3, +2 no nível 5 |
+| 2 | 🥈 Trevo de Prata | Claim 10 → 50 min mais rápido (de 2 h até 1 h 10) • +3 → +15 pontos de % nos prêmios do daily de 125 a 400 |
+| 3 | 🥇 Ouro do Leprechaun | 2% → 10% de chance do roll vir da wishlist • +2 → +10 vagas na wishlist |
+| 4 | 💚 Tesouro Esmeralda | 1 → 3 claims extras a cada 24 h (ignoram o cooldown) • +0,5 → +3 pontos de % nos prêmios do daily de 500 a 2000 |
+| 5 | 🔮 Fortuna Celestial | `$renovar` reinicia rolls e claim (espera de 24 h → 8 h) • +4% → +20% de chance de Lendária |
 | 6 | 😇 Bênção Divina | `$garantir`: 1 → 3 rolls garantidos a cada 24 h (wishlist ou obra) • +10% → +50% de ouro em todo daily |
 
-Custos (ouro) por nível: Bronze 1000/1150/1300/1450/1600 • Prata 1800/2000/2200/2400/2600 • Ouro 2800/3000/3250/3500/3750 • Esmeralda 4000/4250/4500/4750/5000 • Celestial 5200/5400/5600/5800/6000 • Divina 6200/6400/6600/6800/7000.
+Custos (ouro) por nível: Bronze 1000/1100/1200/1300/1400 • Prata 1500/1600/1700/1800/1900 • Ouro 2000/2150/2300/2450/2600 • Esmeralda 2700/2850/3000/3150/3300 • Celestial 3400/3600/3800/4000/4200 • Divina 4400/4550/4700/4850/5000.
 
-**Daily (sem medalhas):** 100 (≈65%) • 125 (15%) • 150 (10%) • 200 (5%) • 300 (2,5%) • 500 (1,2%) • 750 (0,6%) • 1000 (0,2%). A Prata aumenta as faixas de 125 a 300 e a Esmeralda as de 500 a 1000; a Bênção Divina soma % em cima do que cair.
+**Daily (sem medalhas):** 100 (≈57%) • 125 (12%) • 150 (9%) • 175 (6%) • 200 (5%) • 250 (3,5%) • 300 (2,5%) • 400 (1,8%) • 500 (1,2%) • 600 (0,8%) • 750 (0,6%) • 1000 (0,3%) • 1500 (0,15%) • 2000 (0,05%). A Prata aumenta as faixas de 125 a 400 e a Esmeralda as de 500 a 2000; a Bênção Divina soma % em cima do que cair.
 
 Tudo isso (custos, efeitos, chances base do daily) fica na lista `MEDALHAS` e nas constantes do topo de `medalhas.py`. O cooldown do claim nunca fica abaixo de 30 min (`MIN_COOLDOWN_CLAIM` em `waifus.py`). A raridade das medalhas só muda os pesos do sorteio de quem a tem: sem medalha, o sorteio continua uniforme.

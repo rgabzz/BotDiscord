@@ -75,7 +75,7 @@ class Economia(commands.Cog):
     @commands.command(name="daily", aliases=["dk", "diario"])
     @commands.guild_only()
     async def daily(self, ctx: commands.Context):
-        """Pega o seu ouro diário (1 vez a cada 24 horas). Normalmente 100, mas pode vir de 125 até 1000."""
+        """Pega o seu ouro diário (1 vez a cada 24 horas). Normalmente 100, mas pode vir de 125 até 2000."""
         b = await medalhas.bonus_de(ctx.guild.id, ctx.author.id)
         quantia, base = medalhas.sortear_daily(b)
         ok, novo_saldo, proximo = await banco.resgatar_daily(ctx.guild.id, ctx.author.id, quantia)

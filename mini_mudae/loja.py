@@ -17,7 +17,7 @@ from .waifus import RARIDADES, calcular_nota_valor, cortar, montar_embed, rarida
 
 # ---------- Balanceamento (mexa aqui) ----------
 ITENS_VITRINE = 4               # quantas waifus aparecem por vez
-DURACAO_VITRINE = 6 * 60 * 60   # a vitrine troca a cada 6 h
+DURACAO_VITRINE = 3 * 60 * 60   # a vitrine troca a cada 3 h
 LIMITE_COMPRAS = 1              # compras por jogador em cada vitrine (0 = sem limite)
 PRECO_MINIMO = 50               # nenhuma waifu sai por menos que isso
 

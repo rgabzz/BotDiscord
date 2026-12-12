@@ -28,13 +28,19 @@ DAILY_BASE = 100   # o que vem quando nenhuma faixa abaixo é sorteada
 #   "medio" = Trevo de Prata (prêmios pequenos), "raro" = Tesouro Esmeralda (prêmios grandes).
 # A chance de cada faixa é independente do 100: o que sobrar até 100% vira o daily normal.
 FAIXAS_DAILY = [
-    (125, 15.0, "medio"),
-    (150, 10.0, "medio"),
+    (125, 12.0, "medio"),
+    (150, 9.0, "medio"),
+    (175, 6.0, "medio"),
     (200, 5.0, "medio"),
+    (250, 3.5, "medio"),
     (300, 2.5, "medio"),
+    (400, 1.8, "medio"),
     (500, 1.2, "raro"),
+    (600, 0.8, "raro"),
     (750, 0.6, "raro"),
-    (1000, 0.2, "raro"),
+    (1000, 0.3, "raro"),
+    (1500, 0.15, "raro"),
+    (2000, 0.05, "raro"),
 ]
 DAILY_RARO_MIN = 500       # a partir daqui a mensagem do daily vira "JACKPOT"
 CHANCE_DAILY_MAX = 95.0    # nunca passa disso (sempre sobra chance do daily normal)
@@ -46,30 +52,30 @@ MEDALHAS = [
     {
         "id": "bronze", "nome": "Trevo de Bronze", "emoji": "🥉", "cor": 0xCD7F32,
         "imagem": "trevo_de_bronze.png",
-        "frase": "A sorte começa aqui: raridades melhores e mais rolls.",
-        "custos": [1000, 1150, 1300, 1450, 1600],
+        "frase": "A sorte começa aqui: raridades um pouco melhores e, depois, mais rolls.",
+        "custos": [1000, 1100, 1200, 1300, 1400],
         "efeitos": {
-            "raridade_pct": [10, 20, 30, 40, 50],   # + % de chance das raridades Rara, Épica e Lendária
-            "rolls_extra": [1, 1, 2, 2, 3],         # + rolls por hora
+            "raridade_pct": [3, 6, 9, 12, 15],      # + % de chance das raridades Rara, Épica e Lendária
+            "rolls_extra": [0, 0, 1, 1, 2],         # + rolls por hora
         },
     },
     {
         "id": "prata", "nome": "Trevo de Prata", "emoji": "🥈", "cor": 0xC0C0C0,
         "imagem": "trevo_de_prata.png",
         "frase": "Menos espera pra pegar waifus e um daily mais generoso.",
-        "custos": [1800, 2000, 2200, 2400, 2600],
+        "custos": [1500, 1600, 1700, 1800, 1900],
         "efeitos": {
             "claim_min": [10, 20, 30, 40, 50],      # minutos a menos no cooldown do claim (base: 2 h)
-            "daily_medio": [3, 6, 9, 12, 15],       # + pontos de % somados ao grupo de prêmios pequenos do daily (125 a 300)
+            "daily_medio": [3, 6, 9, 12, 15],       # + pontos de % somados ao grupo de prêmios pequenos do daily (125 a 400)
         },
     },
     {
         "id": "ouro", "nome": "Ouro do Leprechaun", "emoji": "🥇", "cor": 0xFFD700,
         "imagem": "ouro_do_leprechaun.png",
         "frase": "A sorte segue a sua wishlist: ela cresce e aparece mais nos rolls.",
-        "custos": [2800, 3000, 3250, 3500, 3750],
+        "custos": [2000, 2150, 2300, 2450, 2600],
         "efeitos": {
-            "wish_chance": [5, 10, 15, 20, 25],     # % de chance de o roll vir da sua wishlist
+            "wish_chance": [2, 4, 6, 8, 10],        # % de chance de o roll vir da sua wishlist
             "wish_vagas": [2, 4, 6, 8, 10],         # + vagas na wishlist
         },
     },
@@ -77,27 +83,27 @@ MEDALHAS = [
         "id": "esmeralda", "nome": "Tesouro Esmeralda", "emoji": "💚", "cor": 0x2ECC71,
         "imagem": "tesouro_esmeralda.png",
         "frase": "Claims extras que ignoram o cooldown e chance de jackpot no daily.",
-        "custos": [4000, 4250, 4500, 4750, 5000],
+        "custos": [2700, 2850, 3000, 3150, 3300],
         "efeitos": {
             "claims_extra": [1, 1, 2, 2, 3],            # claims extras a cada 24 h
-            "daily_maximo": [0.5, 1.0, 1.5, 2.0, 3.0],  # + pontos de % somados ao grupo de prêmios grandes do daily (500 a 1000)
+            "daily_maximo": [0.5, 1.0, 1.5, 2.0, 3.0],  # + pontos de % somados ao grupo de prêmios grandes do daily (500 a 2000)
         },
     },
     {
         "id": "celestial", "nome": "Fortuna Celestial", "emoji": "🔮", "cor": 0x8E44FF,
         "imagem": "fortuna_celestial.png",
         "frase": "Reinicia rolls e claim na hora e favorece as Lendárias.",
-        "custos": [5200, 5400, 5600, 5800, 6000],
+        "custos": [3400, 3600, 3800, 4000, 4200],
         "efeitos": {
             "reset_horas": [24, 20, 16, 12, 8],         # espera entre usos do $renovar
-            "lendaria_pct": [10, 20, 30, 45, 60],       # + % de chance extra só da Lendária
+            "lendaria_pct": [4, 8, 12, 16, 20],         # + % de chance extra só da Lendária
         },
     },
     {
         "id": "divina", "nome": "Bênção Divina", "emoji": "😇", "cor": 0xFFE9A8,
         "imagem": "bencao_divina.png",
         "frase": "A mais forte: garante o próximo roll e engrossa o daily.",
-        "custos": [6200, 6400, 6600, 6800, 7000],
+        "custos": [4400, 4550, 4700, 4850, 5000],
         "efeitos": {
             "busca_usos": [1, 1, 2, 2, 3],              # rolls garantidos ($garantir) a cada 24 h
             "daily_pct": [10, 20, 30, 40, 50],          # + % em todo ouro do daily
@@ -209,12 +215,12 @@ def descrever_efeitos(m: dict, nivel: int) -> list[str]:
     linhas = []
     if "raridade_pct" in e:
         linhas.append(f"🎲 +**{_fmt(_valor(m, 'raridade_pct', n))}%** de chance de Rara, Épica e Lendária")
-    if "rolls_extra" in e:
-        linhas.append(f"➕ +**{_valor(m, 'rolls_extra', n)}** rolls por hora")
+    if "rolls_extra" in e and _valor(m, "rolls_extra", n):
+        linhas.append(f"➕ +**{_valor(m, 'rolls_extra', n)}** roll(s) por hora")
     if "claim_min" in e:
         linhas.append(f"⏱️ Claim **{_valor(m, 'claim_min', n)} min** mais rápido")
     if "daily_medio" in e:
-        linhas.append(f"🪙 +**{_fmt(_valor(m, 'daily_medio', n))}** pontos de % na chance dos prêmios de 125 a 300 no daily")
+        linhas.append(f"🪙 +**{_fmt(_valor(m, 'daily_medio', n))}** pontos de % na chance dos prêmios de 125 a 400 no daily")
     if "wish_chance" in e:
         linhas.append(f"💫 **{_fmt(_valor(m, 'wish_chance', n))}%** de chance do roll vir da wishlist")
     if "wish_vagas" in e:
@@ -222,7 +228,7 @@ def descrever_efeitos(m: dict, nivel: int) -> list[str]:
     if "claims_extra" in e:
         linhas.append(f"💖 **{_valor(m, 'claims_extra', n)}** claim(s) extra(s) a cada 24 h")
     if "daily_maximo" in e:
-        linhas.append(f"🎰 +**{_fmt(_valor(m, 'daily_maximo', n))}** pontos de % na chance dos prêmios de 500 a 1000 no daily")
+        linhas.append(f"🎰 +**{_fmt(_valor(m, 'daily_maximo', n))}** pontos de % na chance dos prêmios de 500 a 2000 no daily")
     if "reset_horas" in e:
         linhas.append(f"🔄 `$renovar` reinicia rolls e claim (a cada **{_valor(m, 'reset_horas', n)} h**)")
     if "lendaria_pct" in e:

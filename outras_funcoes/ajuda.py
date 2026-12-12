@@ -26,7 +26,7 @@ CATEGORIAS = [
         ("saldo", "", "Seu ouro e perfil"),
         ("daily", "", "Ouro diário (100, mas pode vir de 125 a 1000)"),
         ("vender", "<waifu>", "Vende uma waifu"),
-        ("loja", "", "Waifus livres à venda (troca a cada 6 h)"),
+        ("loja", "", "Waifus livres à venda (troca a cada 3 h)"),
         ("comprar", "<número>", "Compra uma waifu da loja"),
         ("dar", "@membro <waifu | ouro x>", "Dá um presente"),
         ("trocar", "@membro <sua> | <dele>", "Propõe uma troca"),
