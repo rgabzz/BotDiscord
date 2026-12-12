@@ -7,6 +7,7 @@ CATEGORIAS = [
     ("🎲", "Rolls e waifus", [
         ("w", "", "Sorteia uma waifu pra pegar"),
         ("tu", "[@membro]", "Tempo do claim e rolls restantes"),
+        ("rolls", "", "Usa 1 recarga pra voltar aos 10 rolls (ganha em boss e desafio)"),
         ("buscar", "<nome>", "Procura uma personagem"),
         ("serie", "<obra>", "Personagens de uma obra"),
         ("caras", "", "Top 100 mais caras"),

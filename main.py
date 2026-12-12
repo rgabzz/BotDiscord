@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 
 import keepalive
 from mini_mudae import banco
+from mini_mudae.waifus import FORMULA_VALOR, calcular_nota_valor
 
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
@@ -46,6 +47,13 @@ class MeuBot(commands.Bot):
 
     async def setup_hook(self):
         await banco.conectar()  # PostgreSQL (Neon), via DATABASE_URL
+        try:
+            # o valor das waifus mudou: atualiza as que já têm dono (roda só 1 vez por versão da conta)
+            n = await banco.recalcular_valores(calcular_nota_valor, FORMULA_VALOR)
+            if n:
+                print(f"Valores recalculados: {n} waifus.")
+        except Exception:
+            traceback.print_exc()
         self.runner_saude = await keepalive.iniciar()  # só sobe se existir $PORT
 
         for extensao in EXTENSOES:

@@ -25,13 +25,34 @@ RARIDADES = [
 ]
 
 
-def calcular_nota_valor(rank: int):
+FORMULA_VALOR = "2"   # mude este número se alterar a conta do valor: o bot recalcula as waifus já pegas
+
+
+def ruido_personagem(character_id: int) -> float:
+    """Número entre 0 e 1 que depende SÓ do id da personagem (sempre o mesmo pra ela, em qualquer
+    máquina e a cada reinício). É o que deixa os valores "quebrados" sem sortear nada de novo."""
+    x = (character_id * 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
+    x ^= x >> 31
+    x = (x * 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
+    x ^= x >> 29
+    return (x % 1_000_000) / 1_000_000
+
+
+def calcular_nota_valor(rank: int, character_id: int | None = None):
     """Quanto mais popular no AniList (rank menor), maior a nota e o valor.
-    Nota vai de 1.0 a 10.0 e o valor de 10 a 1000 de ouro."""
+    A nota vai de 1.0 a 10.0. O valor vai de 10 a 1000 de ouro e NÃO é arredondado de 10 em 10:
+    cada personagem ganha uma pequena variação fixa (a mesma sempre), então duas personagens
+    da mesma faixa valem coisas como 11, 13, 15 ou 218 em vez de todas 10 ou 220.
+    Sem `character_id` devolve o valor "redondo" da faixa."""
     posicao = min(max(rank - 1, 0) / (NOTA_RANK_MAX - 1), 1)  # 0 = mais popular, 1 = menos popular
-    nota = round(10 - 9 * posicao ** 0.75, 1)
-    valor = round(nota ** 2) * 10
-    return nota, valor
+    nota_exata = 10 - 9 * posicao ** 0.75
+    nota = round(nota_exata, 1)
+    base = nota_exata ** 2 * 10  # contínuo, de 10 a 1000
+    if character_id is None:
+        return nota, max(10, round(base))
+    u = ruido_personagem(character_id)
+    valor = round(base * (0.94 + 0.06 * u) + 5 * u)  # até -6% no valor e +0 a 5 de ouro
+    return nota, min(1000, max(10, valor))
 
 
 def raridade_por_rank(rank: int) -> dict:
@@ -54,7 +75,7 @@ async def buscar_waifu(guild_id: int):
     if p is None:
         return None
     raridade = raridade_por_rank(p["rank"])
-    nota, valor = calcular_nota_valor(p["rank"])
+    nota, valor = calcular_nota_valor(p["rank"], p["id"])
     return {
         "id": p["id"],
         "name": p["name"],
@@ -179,9 +200,12 @@ class Waifus(commands.Cog):
         # Só gasta o roll depois que a busca deu certo
         ok, restantes, reseta_em = await banco.usar_roll(ctx.guild.id, ctx.author.id)
         if not ok:
-            await ctx.send(
-                f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
-            )
+            texto = f"🎲 Você já usou seus {banco.MAX_ROLLS} rolls! Novos rolls <t:{reseta_em}:R>."
+            recargas = await banco.recargas(ctx.guild.id, ctx.author.id)
+            if recargas:
+                texto += (f"\n🔄 Ou use `{ctx.clean_prefix}rolls` pra voltar aos {banco.MAX_ROLLS} agora "
+                          f"(você tem **{recargas}** recarga(s)).")
+            await ctx.send(texto)
             return
 
         embed = montar_embed(waifu, banco.emoji_moeda(ctx.guild.id))

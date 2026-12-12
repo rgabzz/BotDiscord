@@ -81,6 +81,9 @@ ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS harem_favorita  INTEGER;  -- char
 -- Ouro diário ($daily): quando foi o último resgate
 ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS ultimo_daily BIGINT NOT NULL DEFAULT 0;
 
+-- Recargas de rolls ($rolls): ganhas em $boss e $desafio, gastas pra voltar aos 10 rolls
+ALTER TABLE jogadores ADD COLUMN IF NOT EXISTS recargas INTEGER NOT NULL DEFAULT 0;
+
 -- Emoji da moeda por servidor ($emoji)
 CREATE TABLE IF NOT EXISTS config_servidor (
     guild_id BIGINT PRIMARY KEY,
@@ -477,6 +480,57 @@ async def usar_roll(guild_id: int, user_id: int):
         return True, MAX_ROLLS - row["rolls_usados"], row["rolls_inicio"] + JANELA_ROLLS
     _, reseta_em = await rolls_info(guild_id, user_id)
     return False, 0, reseta_em
+
+
+# ---------- Recargas de rolls ($rolls) ----------
+async def recargas(guild_id: int, user_id: int) -> int:
+    """Quantas recargas de rolls o jogador tem guardadas."""
+    return await _fetchval(
+        "SELECT recargas FROM jogadores WHERE guild_id = $1 AND user_id = $2", guild_id, user_id
+    ) or 0
+
+
+_SOMAR_RECARGAS = """
+    INSERT INTO jogadores (guild_id, user_id, recargas) VALUES ($1, $2, $3)
+    ON CONFLICT (guild_id, user_id) DO UPDATE SET recargas = jogadores.recargas + excluded.recargas
+"""
+
+
+async def somar_recargas(guild_id: int, user_id: int, quantia: int = 1):
+    await _fetch(_SOMAR_RECARGAS, guild_id, user_id, quantia)
+
+
+async def usar_recarga(guild_id: int, user_id: int):
+    """Gasta 1 recarga e volta os rolls ao máximo. Só vale quando os rolls acabaram.
+    Retorna (situação, número):
+      ('ok', recargas que sobraram)
+      ('ainda_tem', rolls que ainda restam)   -> não gasta a recarga
+      ('sem_recarga', 0)                      -> rolls zerados e nenhuma recarga guardada
+    """
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                row = await con.fetchrow(
+                    "SELECT recargas, rolls_usados, rolls_inicio FROM jogadores "
+                    "WHERE guild_id = $1 AND user_id = $2 FOR UPDATE",
+                    guild_id, user_id,
+                )
+                if not row:  # nunca jogou: está com todos os rolls
+                    return "ainda_tem", MAX_ROLLS
+                janela_ativa = int(time.time()) - row["rolls_inicio"] < JANELA_ROLLS
+                restantes = MAX_ROLLS - row["rolls_usados"] if janela_ativa else MAX_ROLLS
+                if restantes > 0:
+                    return "ainda_tem", restantes
+                if row["recargas"] <= 0:
+                    return "sem_recarga", 0
+                # janela zerada: o próximo $w abre uma janela nova com os 10 rolls
+                await con.execute(
+                    "UPDATE jogadores SET recargas = recargas - 1, rolls_usados = 0, rolls_inicio = 0 "
+                    "WHERE guild_id = $1 AND user_id = $2",
+                    guild_id, user_id,
+                )
+                return "ok", row["recargas"] - 1
+    return await _com_retry(op)
 
 
 # ---------- Ouro (a coluna do banco continua se chamando "esmeraldas") ----------
@@ -913,14 +967,40 @@ async def poder_harem(guild_id: int, user_id: int) -> int:
     ))
 
 
-async def premiar_boss(guild_id: int, partes: dict):
-    """Paga cada participante e conta o boss derrotado, tudo junto."""
+async def recalcular_valores(calcular, versao: str) -> int:
+    """Recalcula o valor das waifus JÁ PEGAS com `calcular(rank, character_id) -> (nota, valor)`.
+    Roda uma única vez por `versao` (fica anotado na tabela meta). Retorna quantas atualizou."""
+    if await _fetchval("SELECT valor FROM meta WHERE chave = 'formula_valor'") == versao:
+        return 0
+    rows = await _fetch(
+        "SELECT DISTINCT w.character_id, p.rank FROM waifus w "
+        "JOIN personagens p ON p.id = w.character_id WHERE p.rank IS NOT NULL"
+    )
+    novos = [(cid, calcular(rank, cid)[1]) for cid, rank in ((r["character_id"], r["rank"]) for r in rows)]
+
+    async def op(pool):
+        async with pool.acquire() as con:
+            async with con.transaction():
+                await con.executemany("UPDATE waifus SET valor = $2 WHERE character_id = $1", novos)
+                await con.execute(
+                    "INSERT INTO meta (chave, valor) VALUES ('formula_valor', $1) "
+                    "ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor",
+                    versao,
+                )
+    await _com_retry(op)
+    return len(novos)
+
+
+async def premiar_boss(guild_id: int, partes: dict, recargas_por_jogador: dict | None = None):
+    """Paga cada participante (e as recargas de rolls, se houver) e conta o boss derrotado, tudo junto."""
     async def op(pool):
         async with pool.acquire() as con:
             async with con.transaction():
                 for user_id, ouro in partes.items():
                     await con.execute(_SOMAR_OURO, guild_id, user_id, ouro)
                     await con.execute(_SOMAR_STAT, guild_id, user_id, "bosses")
+                for user_id, qtd in (recargas_por_jogador or {}).items():
+                    await con.execute(_SOMAR_RECARGAS, guild_id, user_id, qtd)
     await _com_retry(op)
 
 

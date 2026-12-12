@@ -22,7 +22,7 @@ def dados_do_catalogo(p: dict):
     """(nota, valor, raridade) de uma personagem do catálogo. Sem ranking ainda: (None, None, None)."""
     if not p["rank"]:
         return None, None, None
-    nota, valor = calcular_nota_valor(p["rank"])
+    nota, valor = calcular_nota_valor(p["rank"], p["id"])
     return nota, valor, raridade_por_rank(p["rank"])
 
 

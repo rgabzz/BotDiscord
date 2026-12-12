@@ -16,6 +16,7 @@ TOP_PADRAO = 200      # sorteia entre as 200 mais famosas (senão fica impossív
 PREMIO_MAX = 1_000_000
 TEMPO_DICA = 45       # segundos até a imagem ficar mais nítida
 TEMPO_FINAL = 45      # segundos depois da dica até encerrar
+RECARGAS_DESAFIO = 1  # recargas de rolls ($rolls) que o vencedor ganha além do ouro (0 desliga)
 
 
 def normalizar(texto: str) -> str:
@@ -114,7 +115,11 @@ class Desafio(commands.Cog):
                 await ctx.send("⌛ Ninguém acertou! Era ela:", embed=embed)
                 return
             await banco.somar_ouro(ctx.guild.id, vencedora.author.id, premio)
-            await ctx.send(f"🎉 {vencedora.author.mention} acertou e ganhou {emoji} **{premio}**!", embed=embed)
+            bonus = ""
+            if RECARGAS_DESAFIO:
+                await banco.somar_recargas(ctx.guild.id, vencedora.author.id, RECARGAS_DESAFIO)
+                bonus = f" + 🔄 **{RECARGAS_DESAFIO}** recarga de rolls (`{ctx.clean_prefix}rolls`)"
+            await ctx.send(f"🎉 {vencedora.author.mention} acertou e ganhou {emoji} **{premio}**{bonus}!", embed=embed)
             await banco.somar_stat(ctx.guild.id, vencedora.author.id, "desafios")
             await conquistas.verificar(ctx, ctx.guild.id, vencedora.author.id)
         finally:

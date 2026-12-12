@@ -14,6 +14,8 @@ PREMIO_MAX = 1_000_000
 DURACAO = 90          # segundos
 RECARGA = 5           # segundos entre os ataques de cada jogador
 TOP_BOSS = 100        # o boss é uma das 100 mais famosas
+RECARGAS_TOP = 3      # os N que mais causaram dano ganham recargas de rolls ($rolls) (0 desliga)
+RECARGAS_POR_JOGADOR = 1
 
 
 def dividir_premio(premio: int, danos: dict) -> dict:
@@ -119,12 +121,17 @@ class Boss(commands.Cog):
                 return
 
             partes = dividir_premio(premio, luta.danos)
-            await banco.premiar_boss(ctx.guild.id, partes)
+            ordem = sorted(luta.danos, key=luta.danos.get, reverse=True)
+            recargas = {u: RECARGAS_POR_JOGADOR for u in ordem[:RECARGAS_TOP]} if RECARGAS_POR_JOGADOR else {}
+            await banco.premiar_boss(ctx.guild.id, partes, recargas)
             linhas = [
                 f"<@{u}>: {luta.danos[u]} de dano → {luta.emoji} **{partes[u]}**"
-                for u in sorted(luta.danos, key=luta.danos.get, reverse=True)
+                + (f" + 🔄 {recargas[u]}" if u in recargas else "")
+                for u in ordem
             ]
-            await ctx.send(f"🎉 **{p['name']}** foi derrotada!\n" + "\n".join(linhas[:30]))
+            extra = (f"\n🔄 = recarga de rolls (`{ctx.clean_prefix}rolls`) pros {RECARGAS_TOP} que mais bateram."
+                     if recargas else "")
+            await ctx.send(f"🎉 **{p['name']}** foi derrotada!\n" + "\n".join(linhas[:30]) + extra)
             for u in partes:
                 await conquistas.verificar(ctx, ctx.guild.id, u)
         finally:
