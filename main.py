@@ -21,6 +21,7 @@ EXTENSOES = [
     "outras_funcoes.ajuda",
     "outras_funcoes.basico",
     "outras_funcoes.enquetes",
+    "outras_funcoes.musica",
     "mod.moderacao",
     "mini_mudae.waifus",
     "mini_mudae.harem",

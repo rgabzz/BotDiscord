@@ -48,6 +48,14 @@ CATEGORIAS = [
         ("anime", "<prêmio>", "🔒 Admin: adivinhe o anime pela cena"),
         ("conquistas", "[@membro]", "Suas conquistas do mini-mudae"),
     ]),
+    ("🎵", "Música", [
+        ("tocar", "<link ou nome>", "Toca o áudio de um vídeo do YouTube"),
+        ("pausar", "", "Pausa a música"),
+        ("continuar", "", "Retoma a música"),
+        ("pular", "", "Vai pra próxima"),
+        ("fila", "", "Próximas músicas"),
+        ("parar", "", "Limpa a fila e sai da call"),
+    ]),
     ("🧰", "Utilidades e moderação", [
         ("help", "[comando]", "Esta ajuda"),
         ("ping", "", "Testa se o bot está vivo"),

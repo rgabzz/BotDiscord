@@ -17,3 +17,12 @@ Prefixo: `$`.
 | `$encerrarenquete` | Encerra a enquete ativa do canal. Só quem criou ou quem tem *Gerenciar mensagens*. |
 
 Observações: as enquetes só funcionam em servidores, cada canal pode ter uma enquete ativa por vez, e se o bot reiniciar os botões das enquetes abertas deixam de funcionar.
+
+## Música (`musica.py`)
+| Comando | O que faz |
+|---|---|
+| `$tocar <link ou nome>` (ou `$play`) | Toca o áudio ou adiciona à fila. |
+| `$pausar` / `$continuar` | Pausa e retoma. |
+| `$pular` | Vai pra próxima. |
+| `$fila` | Mostra as 10 próximas. |
+| `$parar` | Limpa a fila e sai do canal de voz. |
